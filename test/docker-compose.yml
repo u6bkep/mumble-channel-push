@@ -1,0 +1,20 @@
+name: mcp-test
+
+services:
+  # Runs in host network mode so the Rust process on the host can both
+  # connect to Murmur on 127.0.0.1:6502 *and* receive ServerCallback
+  # invocations on whatever ephemeral port the callback adapter binds.
+  mumble-server:
+    image: ghcr.io/mumble-voip/mumble-server:v1.5.735-3
+    container_name: mcp-test-mumble
+    restart: "no"
+    network_mode: host
+    volumes:
+      - ./mumble-data:/data
+    environment:
+      TZ: UTC
+      MUMBLE_CONFIG_icesecretread:  testsecret
+      MUMBLE_CONFIG_icesecretwrite: testsecret
+      # Bind Ice to all interfaces so localhost from the host works.
+      MUMBLE_CONFIG_ice: "tcp -h 0.0.0.0 -p 6502"
+      MUMBLE_CONFIG_welcometext: "MCP test server"
