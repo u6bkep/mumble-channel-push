@@ -46,6 +46,7 @@ fn check(code: ffi::McpStatus) -> Result<(), IceError> {
 pub struct Channel {
     pub id: i32,
     pub parent: i32,
+    pub position: i32,
     pub name: String,
 }
 
@@ -74,7 +75,7 @@ impl From<&ffi::McpChannel> for Channel {
                 CStr::from_ptr(c.name).to_string_lossy().into_owned()
             }
         };
-        Channel { id: c.id, parent: c.parent, name }
+        Channel { id: c.id, parent: c.parent, position: c.position, name }
     }
 }
 

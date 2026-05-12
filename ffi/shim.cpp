@@ -61,9 +61,10 @@ void fill_user(McpUser& out, const MumbleServer::User& u, std::string& name_buf)
 
 void fill_channel(McpChannel& out, const MumbleServer::Channel& c, std::string& name_buf) {
     name_buf  = c.name;
-    out.id    = c.id;
-    out.parent = c.parent;
-    out.name  = name_buf.c_str();
+    out.id       = c.id;
+    out.parent   = c.parent;
+    out.position = c.position;
+    out.name     = name_buf.c_str();
 }
 
 struct ChannelListImpl {
@@ -265,9 +266,10 @@ extern "C" McpStatus mcp_get_channels(McpCommunicator* comm, int32_t server_id, 
         size_t i = 0;
         for (auto& kv : map) {
             McpChannel c;
-            c.id     = kv.second.id;
-            c.parent = kv.second.parent;
-            c.name   = impl->names[i++].c_str();
+            c.id       = kv.second.id;
+            c.parent   = kv.second.parent;
+            c.position = kv.second.position;
+            c.name     = impl->names[i++].c_str();
             impl->items.push_back(c);
         }
         out->items   = impl->items.data();

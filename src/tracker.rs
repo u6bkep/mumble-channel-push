@@ -67,13 +67,27 @@ impl Tracker {
     pub fn channel_tree(&self) -> ServerTree {
         let st = self.state.read().unwrap();
 
-        // Map parent_id -> children, sorted by child id for stable output.
+        // Map parent_id -> children, sorted to match Mumble's client tree:
+        // by Channel.position, then locale-naively by name (case-insensitive,
+        // case-sensitive tiebreak), then by id as a final stable tiebreak.
         let mut parent_map: BTreeMap<i32, Vec<i32>> = BTreeMap::new();
         for ch in st.channels.values() {
             parent_map.entry(ch.parent).or_default().push(ch.id);
         }
         for v in parent_map.values_mut() {
-            v.sort_unstable();
+            v.sort_by(|a, b| {
+                let ca = st.channels.get(a);
+                let cb = st.channels.get(b);
+                match (ca, cb) {
+                    (Some(ca), Some(cb)) => ca
+                        .position
+                        .cmp(&cb.position)
+                        .then_with(|| ca.name.to_lowercase().cmp(&cb.name.to_lowercase()))
+                        .then_with(|| ca.name.cmp(&cb.name))
+                        .then_with(|| ca.id.cmp(&cb.id)),
+                    _ => a.cmp(b),
+                }
+            });
         }
 
         let root = build_node(0, &st, &parent_map);
@@ -90,7 +104,7 @@ impl Tracker {
 
         let mut hasher = Md5::new();
         for (id, c) in &chans {
-            hasher.update(format!("c:{id}:{}:{};", c.name, c.parent));
+            hasher.update(format!("c:{id}:{}:{}:{};", c.name, c.parent, c.position));
         }
         for (id, u) in &users {
             hasher.update(format!(
@@ -127,7 +141,15 @@ fn build_node(channel_id: i32, st: &State, parent_map: &BTreeMap<i32, Vec<i32>>)
         .filter(|u| u.channel == channel_id)
         .cloned()
         .collect();
-    users.sort_by_key(|u| u.session);
+    // Match Mumble's User::lessThan: case-insensitive name, with a
+    // case-sensitive tiebreak so names that differ only in casing are stable.
+    users.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.session.cmp(&b.session))
+    });
 
     let children = parent_map
         .get(&channel_id)

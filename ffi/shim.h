@@ -22,6 +22,7 @@ typedef enum McpStatus {
 typedef struct McpChannel {
     int32_t id;
     int32_t parent;       /* -1 for root */
+    int32_t position;     /* sort key within a parent; ties broken by name */
     const char* name;     /* borrowed from owning list */
 } McpChannel;
 
