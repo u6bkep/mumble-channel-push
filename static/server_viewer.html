@@ -415,6 +415,17 @@
             // Base API URL - adjust if needed
             const API_BASE = window.location.origin;
 
+            // If the session cookie expired mid-use, protected endpoints return
+            // 401; bounce back through the BFF login flow. (EventSource can't
+            // observe the status, but the periodic fetches below will trip this.)
+            function redirectToLoginIfUnauthorized(response) {
+                if (response.status === 401) {
+                    window.location.href = '/auth/login';
+                    throw new Error('session expired — redirecting to login');
+                }
+                return response;
+            }
+
             // Theme handling
             function setTheme(theme) {
                 document.documentElement.setAttribute('data-theme', theme);
@@ -512,6 +523,10 @@
                     // Close and remove this connection
                     eventSource.close();
                     delete sseConnections[serverId];
+
+                    // EventSource can't surface the HTTP status, so probe a
+                    // protected endpoint: an expired session redirects to login.
+                    fetch(`${API_BASE}/servers`).then(redirectToLoginIfUnauthorized).catch(() => {});
 
                     // Try to reconnect after a delay if still checked
                     setTimeout(() => {
@@ -822,7 +837,7 @@
 
             // Function to update a server's data
             function updateServerData(serverId) {
-                return fetch(`${API_BASE}/${serverId}`).then(response => {
+                return fetch(`${API_BASE}/${serverId}`).then(redirectToLoginIfUnauthorized).then(response => {
                     if (!response.ok) {
                         throw new Error(`Failed to fetch server ${serverId}`);
                     }
@@ -934,7 +949,7 @@
             }
 
             // Initial fetch of server list (only done once)
-            fetch(`${API_BASE}/servers`).then(response => {
+            fetch(`${API_BASE}/servers`).then(redirectToLoginIfUnauthorized).then(response => {
                 if (!response.ok) {
                     throw new Error('Network response was not ok');
                 }
