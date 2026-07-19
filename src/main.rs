@@ -84,23 +84,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(shutdown_signal(handle.clone()));
 
     let serve = match (tls_cert, tls_key) {
-        (Some(cert), Some(key)) => {
-            // rustls 0.23 needs a process-default crypto provider before a
-            // ServerConfig is built; install the one already in-tree (aws-lc-rs).
-            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key)
-                .await
-                .map_err(|e| std::io::Error::other(format!("loading TLS cert/key: {e}")))?;
-            // Pick up Let's Encrypt renewals without a restart.
-            tokio::spawn(reload_tls(tls.clone(), cert.into(), key.into()));
-            tracing::info!("HTTPS listening on {addr}");
-            axum_server::bind_rustls(addr, tls)
-                .handle(handle)
-                .serve(app.into_make_service())
-                .await
-        }
+        (Some(cert), Some(key)) => serve_https(addr, app, handle, cert, key).await,
         (None, None) => {
-            tracing::info!("HTTP listening on {addr} (no TLS; set CVP_TLS_CERT/CVP_TLS_KEY to enable)");
+            tracing::info!(
+                "HTTP listening on {addr} (plain HTTP; terminate TLS at a reverse proxy, \
+                 or build with --features tls and set CVP_TLS_CERT/CVP_TLS_KEY)"
+            );
             axum_server::bind(addr)
                 .handle(handle)
                 .serve(app.into_make_service())
@@ -119,6 +108,47 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `comm` Drop fires here, calling mcp_destroy.
     drop(comm);
     Ok(())
+}
+
+/// Serve HTTPS from PEM cert/key files. Compiled only with the `tls` feature;
+/// the default build terminates TLS at a reverse proxy instead.
+#[cfg(feature = "tls")]
+async fn serve_https(
+    addr: std::net::SocketAddr,
+    app: axum::Router,
+    handle: axum_server::Handle,
+    cert: String,
+    key: String,
+) -> std::io::Result<()> {
+    // rustls 0.23 needs a process-default crypto provider before a ServerConfig
+    // is built; install the one already in-tree (aws-lc-rs).
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key)
+        .await
+        .map_err(|e| std::io::Error::other(format!("loading TLS cert/key: {e}")))?;
+    // Pick up Let's Encrypt renewals without a restart.
+    tokio::spawn(reload_tls(tls.clone(), cert.into(), key.into()));
+    tracing::info!("HTTPS listening on {addr}");
+    axum_server::bind_rustls(addr, tls)
+        .handle(handle)
+        .serve(app.into_make_service())
+        .await
+}
+
+/// Stub for the default (no-`tls`) build: reject if TLS env is set so the
+/// misconfiguration is loud rather than silently serving plaintext.
+#[cfg(not(feature = "tls"))]
+async fn serve_https(
+    _addr: std::net::SocketAddr,
+    _app: axum::Router,
+    _handle: axum_server::Handle,
+    _cert: String,
+    _key: String,
+) -> std::io::Result<()> {
+    Err(std::io::Error::other(
+        "CVP_TLS_CERT/CVP_TLS_KEY are set but this binary was built without the `tls` feature; \
+         rebuild with `--features tls`, or unset them and terminate TLS at a reverse proxy",
+    ))
 }
 
 fn locate_static_dir() -> PathBuf {
@@ -142,6 +172,7 @@ async fn shutdown_signal(handle: axum_server::Handle) {
 
 /// Periodically reload the TLS cert/key from disk so certbot/Let's Encrypt
 /// renewals take effect without restarting the process.
+#[cfg(feature = "tls")]
 async fn reload_tls(
     tls: axum_server::tls_rustls::RustlsConfig,
     cert: PathBuf,

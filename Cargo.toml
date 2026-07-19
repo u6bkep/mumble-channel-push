@@ -25,9 +25,14 @@ sha2 = "0.10"
 rand = "0.8"
 url = "2"
 dotenvy = "0.15"
-# in-app TLS termination (certs from Let's Encrypt, no reverse proxy)
-axum-server = { version = "0.7", features = ["tls-rustls"] }
-rustls = "0.23"
+axum-server = "0.7"
+# in-app TLS termination — opt-in via the `tls` feature; the default build
+# runs plain HTTP behind a TLS-terminating reverse proxy (Caddy).
+rustls = { version = "0.23", optional = true }
+
+[features]
+default = []
+tls = ["axum-server/tls-rustls", "dep:rustls"]
 
 [build-dependencies]
 bindgen = "0.70"
