@@ -71,13 +71,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState { trackers: Arc::new(trackers) };
     let app = web::router(state, static_dir, oidc);
 
-    let bind = format!("{web_host}:{web_port}");
-    tracing::info!("HTTP listening on {bind}");
-    let listener = tokio::net::TcpListener::bind(&bind).await?;
+    let addr: std::net::SocketAddr = format!("{web_host}:{web_port}")
+        .parse()
+        .map_err(|e| std::io::Error::other(format!("invalid CVP_HTTP_HOST/PORT: {e}")))?;
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // TLS is terminated in-process (no reverse proxy). Both must be set to
+    // enable HTTPS; with neither, we serve plain HTTP (local dev).
+    let tls_cert = std::env::var("CVP_TLS_CERT").ok().filter(|s| !s.is_empty());
+    let tls_key = std::env::var("CVP_TLS_KEY").ok().filter(|s| !s.is_empty());
+
+    let handle = axum_server::Handle::new();
+    tokio::spawn(shutdown_signal(handle.clone()));
+
+    let serve = match (tls_cert, tls_key) {
+        (Some(cert), Some(key)) => {
+            // rustls 0.23 needs a process-default crypto provider before a
+            // ServerConfig is built; install the one already in-tree (aws-lc-rs).
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            let tls = axum_server::tls_rustls::RustlsConfig::from_pem_file(&cert, &key)
+                .await
+                .map_err(|e| std::io::Error::other(format!("loading TLS cert/key: {e}")))?;
+            // Pick up Let's Encrypt renewals without a restart.
+            tokio::spawn(reload_tls(tls.clone(), cert.into(), key.into()));
+            tracing::info!("HTTPS listening on {addr}");
+            axum_server::bind_rustls(addr, tls)
+                .handle(handle)
+                .serve(app.into_make_service())
+                .await
+        }
+        (None, None) => {
+            tracing::info!("HTTP listening on {addr} (no TLS; set CVP_TLS_CERT/CVP_TLS_KEY to enable)");
+            axum_server::bind(addr)
+                .handle(handle)
+                .serve(app.into_make_service())
+                .await
+        }
+        _ => {
+            return Err(std::io::Error::other(
+                "set both CVP_TLS_CERT and CVP_TLS_KEY, or neither",
+            )
+            .into())
+        }
+    };
+    serve?;
 
     tracing::info!("shutting down");
     // `comm` Drop fires here, calling mcp_destroy.
@@ -92,12 +128,30 @@ fn locate_static_dir() -> PathBuf {
     PathBuf::from("static")
 }
 
-async fn shutdown_signal() {
+async fn shutdown_signal(handle: axum_server::Handle) {
     use tokio::signal::unix::{signal, SignalKind};
     let mut int = signal(SignalKind::interrupt()).expect("install SIGINT");
     let mut term = signal(SignalKind::terminate()).expect("install SIGTERM");
     tokio::select! {
         _ = int.recv()  => tracing::info!("SIGINT received"),
         _ = term.recv() => tracing::info!("SIGTERM received"),
+    }
+    // Give in-flight requests (incl. SSE) a moment, then stop accepting.
+    handle.graceful_shutdown(Some(std::time::Duration::from_secs(10)));
+}
+
+/// Periodically reload the TLS cert/key from disk so certbot/Let's Encrypt
+/// renewals take effect without restarting the process.
+async fn reload_tls(
+    tls: axum_server::tls_rustls::RustlsConfig,
+    cert: PathBuf,
+    key: PathBuf,
+) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(12 * 3600)).await;
+        match tls.reload_from_pem_file(&cert, &key).await {
+            Ok(()) => tracing::info!("TLS certificate reloaded"),
+            Err(e) => tracing::warn!("TLS certificate reload failed: {e}"),
+        }
     }
 }
