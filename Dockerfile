@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1.7
 
 # ---------- builder ----------
-FROM rust:1.85-bookworm AS builder
+# 1.85 is too old for the auth deps' transitive requirements (time 1.88, icu 1.86);
+# bookworm still ships ZeroC Ice 3.7.8 on newer rust tags.
+FROM rust:1.90-bookworm AS builder
 
 # Debian bookworm ships ZeroC Ice 3.7.8.
 #   zeroc-ice-compilers       -> slice2cpp

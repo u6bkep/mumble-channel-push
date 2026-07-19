@@ -3,6 +3,7 @@ use std::env;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod auth;
 mod ice;
 mod tracker;
 mod web;
@@ -17,6 +18,9 @@ fn env_or(key: &str, default: &str) -> String {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Load .env (secrets: CVP_OIDC_*/CVP_DASHBOARD_*) if present; ignore if absent.
+    dotenvy::dotenv().ok();
+
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("MUMBLE_LOG_LEVEL")
@@ -51,9 +55,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!("no booted servers found; HTTP layer will return empty results");
     }
 
+    // Auth: load OIDC config and fetch discovery + JWKS. Fail fast so the
+    // server never comes up with broken authentication.
+    let auth_cfg = auth::AuthConfig::from_env().map_err(std::io::Error::other)?;
+    tracing::info!("OIDC issuer {}", auth_cfg.issuer);
+    if let Some(g) = &auth_cfg.required_group {
+        tracing::info!("access restricted to group '{g}'");
+    }
+    let oidc = auth::Oidc::discover(auth_cfg)
+        .await
+        .map_err(std::io::Error::other)?;
+    tracing::info!("OIDC discovery + JWKS loaded");
+
     let static_dir = locate_static_dir();
     let state = AppState { trackers: Arc::new(trackers) };
-    let app = web::router(state, static_dir);
+    let app = web::router(state, static_dir, oidc);
 
     let bind = format!("{web_host}:{web_port}");
     tracing::info!("HTTP listening on {bind}");

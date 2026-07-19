@@ -16,6 +16,15 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 futures-util = "0.3"
 thiserror = "1.0"
+# auth: OIDC (BFF) + JWT validation
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+jsonwebtoken = "9"
+axum-extra = { version = "0.9", features = ["cookie"] }
+base64 = "0.22"
+sha2 = "0.10"
+rand = "0.8"
+url = "2"
+dotenvy = "0.15"
 
 [build-dependencies]
 bindgen = "0.70"

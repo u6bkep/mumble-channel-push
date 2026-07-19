@@ -23,6 +23,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::StreamExt;
 use tower_http::services::ServeDir;
 
+use crate::auth::{self, Oidc};
 use crate::tracker::Tracker;
 
 #[derive(Clone)]
@@ -30,18 +31,35 @@ pub struct AppState {
     pub trackers: Arc<HashMap<i32, Arc<Tracker>>>,
 }
 
-pub fn router(state: AppState, static_dir: std::path::PathBuf) -> Router {
+pub fn router(state: AppState, static_dir: std::path::PathBuf, oidc: Arc<Oidc>) -> Router {
     let icons_dir = static_dir.join("icons");
-    Router::new()
+
+    // JSON/SSE API — Bearer (dashboards) or session cookie (browser); 401/403.
+    let api = Router::new()
         .route("/servers", get(get_servers))
         .route("/:sid", get(get_server))
         .route("/listen/:sid", get(listen_server))
+        .route_layer(axum::middleware::from_fn(auth::api_auth));
+
+    // HTML shell — cookie-only; unauthenticated nav redirects into login.
+    let html = Router::new()
         .route("/", get(serve_index))
         .route("/web", get(serve_index))
+        .route_layer(axum::middleware::from_fn(auth::browser_auth));
+
+    // Public: login flow + assets needed before/around authentication.
+    let public = Router::new()
         .route("/favicon.ico", get(serve_favicon))
-        .nest_service("/icons", ServeDir::new(icons_dir))
-        .with_state(state)
+        .route("/auth/login", get(auth::auth_login))
+        .route("/auth/callback", get(auth::auth_callback))
+        .route("/auth/logout", get(auth::auth_logout))
+        .nest_service("/icons", ServeDir::new(icons_dir));
+
+    api.merge(html)
+        .merge(public)
+        .layer(axum::Extension(oidc))
         .layer(axum::Extension(static_dir))
+        .with_state(state)
 }
 
 async fn get_servers(State(s): State<AppState>) -> Json<serde_json::Value> {
