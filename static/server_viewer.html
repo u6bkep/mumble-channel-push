@@ -420,7 +420,10 @@
             // observe the status, but the periodic fetches below will trip this.)
             function redirectToLoginIfUnauthorized(response) {
                 if (response.status === 401) {
-                    window.location.href = '/auth/login';
+                    // Carry the current view (all settings live in the query
+                    // string) so login lands back here, not on the defaults.
+                    const next = window.location.pathname + window.location.search;
+                    window.location.href = '/auth/login?next=' + encodeURIComponent(next);
                     throw new Error('session expired — redirecting to login');
                 }
                 return response;

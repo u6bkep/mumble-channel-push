@@ -297,19 +297,22 @@ pub async fn api_auth(
 
 /// Guards the HTML shell. Cookie-only; unauthenticated top-level navigation is
 /// redirected into the login flow so the page only loads once authenticated.
+/// The requested URI (query string included — the UI keeps all its settings
+/// there) rides along as `next` so the login round-trip lands back on it.
 pub async fn browser_auth(
     Extension(oidc): Extension<Arc<Oidc>>,
     mut req: Request,
     next: Next,
 ) -> Response {
+    let login = login_redirect(req.uri().path_and_query().map(|pq| pq.as_str()));
     let token = CookieJar::from_headers(req.headers())
         .get(SESSION_COOKIE)
         .map(|c| c.value().to_string());
     let Some(token) = token else {
-        return Redirect::to("/auth/login").into_response();
+        return login.into_response();
     };
     let Ok(claims) = oidc.validate(&token).await else {
-        return Redirect::to("/auth/login").into_response();
+        return login.into_response();
     };
     if !group_allowed(&oidc.cfg, &claims.groups) {
         return forbidden();
@@ -342,6 +345,15 @@ struct AuthTx {
     state: String,
     verifier: String,
     nonce: String,
+    /// Where to land after a successful callback; a site-relative path, already
+    /// validated by `sanitize_next`. `None` means `/`.
+    #[serde(default)]
+    next: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct LoginParams {
+    next: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -350,6 +362,36 @@ pub struct CallbackParams {
     state: Option<String>,
     error: Option<String>,
     error_description: Option<String>,
+}
+
+/// Accept a post-login destination only if it is unambiguously a path on this
+/// site. Anything scheme-relative (`//evil`, `/\evil`) would be an open
+/// redirect, and anything outside printable ASCII can't go in a `Location`
+/// header — reject both rather than sanitizing them into something else.
+fn sanitize_next(next: &str) -> Option<String> {
+    if next.len() > 2048 || !next.starts_with('/') {
+        return None;
+    }
+    if next.starts_with("//") || next.starts_with("/\\") {
+        return None;
+    }
+    if !next.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+        return None;
+    }
+    Some(next.to_owned())
+}
+
+/// `/auth/login`, carrying `next` when there's a destination worth preserving.
+fn login_redirect(next: Option<&str>) -> Redirect {
+    match next.and_then(sanitize_next).filter(|n| n != "/") {
+        Some(n) => {
+            let q: String = url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("next", &n)
+                .finish();
+            Redirect::to(&format!("/auth/login?{q}"))
+        }
+        None => Redirect::to("/auth/login"),
+    }
 }
 
 fn random_urlsafe(bytes: usize) -> String {
@@ -374,7 +416,10 @@ fn removal_cookie(name: &str) -> Cookie<'static> {
         .build()
 }
 
-pub async fn auth_login(Extension(oidc): Extension<Arc<Oidc>>) -> Response {
+pub async fn auth_login(
+    Extension(oidc): Extension<Arc<Oidc>>,
+    Query(params): Query<LoginParams>,
+) -> Response {
     let state = random_urlsafe(24);
     let verifier = random_urlsafe(48);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -384,6 +429,7 @@ pub async fn auth_login(Extension(oidc): Extension<Arc<Oidc>>) -> Response {
         state: state.clone(),
         verifier,
         nonce: nonce.clone(),
+        next: params.next.as_deref().and_then(sanitize_next),
     };
     let tx_value = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&tx).expect("serialize AuthTx"));
 
@@ -465,10 +511,44 @@ pub async fn auth_callback(
             id_token,
             oidc.cfg.secure_cookies,
         ));
-    (jar, Redirect::to("/")).into_response()
+    // Re-validate on the way out: the cookie is ours, but it round-tripped
+    // through the user agent.
+    let dest = tx
+        .next
+        .as_deref()
+        .and_then(sanitize_next)
+        .unwrap_or_else(|| "/".to_owned());
+    (jar, Redirect::to(&dest)).into_response()
 }
 
 pub async fn auth_logout(jar: CookieJar) -> Response {
     let jar = jar.remove(removal_cookie(SESSION_COOKIE));
     (jar, Redirect::to("/")).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sanitize_next;
+
+    #[test]
+    fn accepts_site_relative_paths() {
+        assert_eq!(sanitize_next("/").as_deref(), Some("/"));
+        let ui = "/?servers=1%2C2&autoRefresh=true&theme=dark&minimal=true";
+        assert_eq!(sanitize_next(ui).as_deref(), Some(ui));
+    }
+
+    #[test]
+    fn rejects_offsite_and_unheaderable() {
+        for bad in [
+            "//evil.example/",           // scheme-relative
+            "/\\evil.example/",          // ditto, as some parsers see it
+            "https://evil.example/",     // absolute
+            "web?x=1",                   // not rooted
+            "/a\r\nLocation: /b",        // header injection
+            "/a b",                      // space is not header-safe
+        ] {
+            assert!(sanitize_next(bad).is_none(), "should reject {bad:?}");
+        }
+        assert!(sanitize_next(&format!("/{}", "x".repeat(2048))).is_none());
+    }
 }
