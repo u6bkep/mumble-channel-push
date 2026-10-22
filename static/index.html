@@ -1,0 +1,29 @@
+<!doctype html>
+<!--
+  Mumble admin panel app shell. Served by the backend for /, /s/*, /servers/new,
+  /settings* and /login with Cache-Control: no-cache, after replacing the literal
+  token {{BUILD}} below with BUILD_ID (E.4). Nothing else in this file is rewritten.
+  theme-init.js (stable URL, unversioned) sets the theme and then loads the
+  stylesheets and js/main.js from /assets/<BUILD_ID>/, or from / when the token was
+  not substituted (plain static file server during development).
+  No inline scripts or styles: the CSP is script-src 'self'; style-src 'self'.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mpa-build" content="{{BUILD}}">
+<meta name="color-scheme" content="light dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Mumble</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="manifest" href="/manifest.webmanifest">
+<script src="/theme-init.js"></script>
+</head>
+<body>
+<div id="app"></div>
+<noscript>This panel needs JavaScript. The legacy viewer is at <a href="/web">/web</a>.</noscript>
+</body>
+</html>

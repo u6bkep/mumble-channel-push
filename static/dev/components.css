@@ -1,0 +1,8 @@
+/* Gallery-only layout. Not part of the app. */
+.gallery { padding: 16px; max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.gallery-section { display: flex; flex-direction: column; gap: 12px; }
+.gallery-section > h2 { margin: 0; font-size: 1.0625rem; border-bottom: 1px solid var(--server-border); padding-bottom: 4px; }
+.gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+@media (min-width: 1024px) { .gallery-controls { position: sticky; top: 52px; z-index: 20; } }
+.gallery-note { font-size: 0.8125rem; color: var(--loading-color); }
+.icon-cell { display: inline-flex; align-items: center; gap: 6px; margin-right: 12px; font-size: 0.8125rem; }

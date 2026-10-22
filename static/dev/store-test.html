@@ -1,0 +1,22 @@
+<!doctype html>
+<!--
+  Self-test for js/lib/store.js and js/lib/events.js, plus a smoke test of the mock backend.
+  Open it from a static server rooted at static/:
+    python3 -m http.server 8765 --directory static   ->  http://localhost:8765/dev/store-test.html
+  Dev only: static/dev/** is excluded from release embedding.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Store self-test</title>
+<link rel="stylesheet" href="store-test.css">
+<script type="module" src="store-test.js"></script>
+</head>
+<body>
+<h1>Store self-test</h1>
+<p id="summary" class="summary running">Running…</p>
+<ol id="results"></ol>
+<div id="scratch" hidden></div>
+</body>
+</html>

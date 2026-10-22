@@ -1,0 +1,154 @@
+// @ts-check
+/**
+ * Mock murmur log: line generation, D.8.3 classification and the GET /log query.
+ *
+ * Cursor semantics (the mock's reading of D.8; see the F0a report):
+ *   - `cursor`/`next` is opaque: base64 of {t: total_at_first_query, o: offset_from_newest}.
+ *     If the log grew by d since, the offset is shifted by d so pages do not shift.
+ *   - `after=<n>` returns entries with index >= n (index 0 = oldest), newest first. A client
+ *     following the log passes the `total` from its previous response.
+ */
+
+/** Murmur's actor prefix: "<session:name(userid)> text". */
+const ACTOR_RE = /^<(\d+):(.*?)\((-?\d+)\)> (.*)$/s;
+
+/** @type {[import('../lib/types.js').LogKind, RegExp][]} */
+const KINDS = [
+  ['connect', /^(New connection: |Connection closed: |Timeout|Disconnecting ghost)/],
+  ['auth', /^(Authenticated|Strong certificate for )/],
+  ['version', /^Client version /],
+  ['crypt', /^(Requesting crypt-nonce resync|Requested crypt-nonce resync)/],
+  ['codec', /^CELT codec switch/],
+  ['speak', /^Changed speak-state of /],
+  ['channel', /^(Added channel |Moved channel |Renamed channel |Removed channel )/],
+  ['move', /^Moved /],
+  ['listen', /(is now listening to|is no longer listening to)/],
+  ['denied', / not allowed to /],
+  ['ban', /^(Kicked |Kickbanned |Ignoring connection: |Certificate hash is banned|New ban:|Removed ban:|Updated banlist|Rejected connection from )/],
+  ['acl', /^(Updating ACL in channel |Updated ACL in channel |Group )/],
+  ['registration', /^(Unregistered user |Renamed user )/],
+  ['server', /^(Server listening on|Stopped|Starting voice thread|Ending voice thread|Binding to address|Registering zeroconf|Unregistering zeroconf|Failed to |SSL Error)/],
+];
+
+/**
+ * @param {string} text  log text with the actor prefix removed
+ * @returns {import('../lib/types.js').LogKind}
+ */
+export function classify(text) {
+  for (const [kind, re] of KINDS) if (re.test(text)) return kind;
+  return 'other';
+}
+
+/**
+ * @param {{ts: number, raw: string}} line
+ * @returns {import('../lib/types.js').LogEntry}
+ */
+export function toEntry(line) {
+  const m = ACTOR_RE.exec(line.raw);
+  const actor = m ? { session: Number(m[1]), name: m[2], userid: Number(m[3]) } : null;
+  const text = m ? m[4] : line.raw;
+  return { ts: line.ts, text, raw: line.raw, actor, kind: classify(text) };
+}
+
+/** @param {{session: number, name: string, userid: number}} u */
+export function actorPrefix(u) {
+  return `<${u.session}:${u.name}(${u.userid})> `;
+}
+
+/**
+ * One plausible murmur log line about user `u`.
+ * @param {ReturnType<import('./util.js').prng>} r
+ * @param {{session: number, name: string, userid: number, address: string, channel: number}} u
+ * @param {{channels: Map<number, {name: string}>}} s
+ * @param {number} i
+ */
+export function makeLogLine(r, u, s, i) {
+  const p = actorPrefix(u);
+  const chans = [...s.channels.values()];
+  const ch = r.pick(chans).name;
+  const other = r.pick(['bob', 'troll', 'carol', 'zoe']);
+  const templates = [
+    () => `${p}New connection: ${u.address}:${r.int(30000, 65000)}`,
+    () => `${p}Connection closed: The remote host closed the connection [1]`,
+    () => `${p}Authenticated`,
+    () => `${p}Client version 1.5.735 (Linux: 6.8.0)`,
+    () => `${p}Strong certificate for ${u.name} <${u.name}@example.com> (signed by Let's Encrypt)`,
+    () => `${p}Requesting crypt-nonce resync`,
+    () => `${p}Moved ${u.name}:${u.session}(${u.userid}) to ${ch}[${r.int(1, 16)}:0]`,
+    () => `${p}Changed speak-state of ${u.name}:${u.session}(${u.userid}) (0 0 1 0 0 0)`,
+    () => `${p}${u.name} is now listening to ${ch}`,
+    () => `${p}${u.name} not allowed to enter Raid`,
+    () => `${p}Kicked ${other}:${r.int(20, 99)}(-1) for "spam"`,
+    () => `${p}Added channel ${ch} under Root`,
+    () => `${p}Updated ACL in channel ${ch}[${r.int(1, 16)}]`,
+    () => `Server listening on 0.0.0.0:64738`,
+    () => `Rejected connection from 203.0.113.${r.int(1, 254)}:${r.int(30000, 65000)}: Invalid server password`,
+    () => `${p}Timeout`,
+    () => `CELT codec switch 8000000b 0 (prefer 8000000b) (Opus 1)`,
+    () => `${p}Renamed user ${other} to ${other}2`,
+    () => `Some unrecognised line #${i}`,
+  ];
+  return r.pick(templates)();
+}
+
+/** @param {string} s */
+function decodeCursor(s) {
+  try {
+    const v = JSON.parse(atob(s));
+    if (typeof v.t === 'number' && typeof v.o === 'number') return v;
+  } catch {
+    /* fall through */
+  }
+  return null;
+}
+
+/** @param {{t: number, o: number}} c */
+function encodeCursor(c) {
+  return btoa(JSON.stringify(c));
+}
+
+const SCAN_CHUNK = 500;
+const SCAN_MAX = 10_000;
+
+/**
+ * GET /servers/:sid/log
+ * @param {{ts: number, raw: string}[]} log  oldest first
+ * @param {URLSearchParams} q
+ * @returns {import('../lib/types.js').LogPage}
+ */
+export function queryLog(log, q) {
+  const total = log.length;
+  const limit = Math.max(1, Math.min(1000, Number(q.get('limit')) || 200));
+  const needle = (q.get('q') || '').toLowerCase();
+  const exclude = new Set((q.get('exclude') || '').split(',').filter(Boolean));
+  /** @param {import('../lib/types.js').LogEntry} e */
+  const keep = (e) => !exclude.has(e.kind) && (!needle || e.text.toLowerCase().includes(needle) || e.raw.toLowerCase().includes(needle));
+
+  const after = q.get('after');
+  if (after !== null) {
+    const from = Math.max(0, Math.min(total, Number(after) || 0));
+    const entries = log.slice(from).reverse().map(toEntry).filter(keep).slice(0, limit);
+    return { total, entries, next: null, scanned: total - from, exhausted: true };
+  }
+
+  let offset = 0;
+  const cur = q.get('cursor');
+  if (cur) {
+    const c = decodeCursor(cur);
+    if (c) offset = c.o + (total - c.t);
+  }
+  /** @type {import('../lib/types.js').LogEntry[]} */
+  const entries = [];
+  let scanned = 0;
+  let pos = offset; // offset from newest
+  while (entries.length < limit && pos < total && scanned < SCAN_MAX) {
+    const chunkEnd = Math.min(total, pos + SCAN_CHUNK);
+    for (; pos < chunkEnd && entries.length < limit; pos++) {
+      const e = toEntry(log[total - 1 - pos]);
+      scanned++;
+      if (keep(e)) entries.push(e);
+    }
+  }
+  const exhausted = pos >= total;
+  return { total, entries, next: exhausted ? null : encodeCursor({ t: total, o: pos }), scanned, exhausted };
+}

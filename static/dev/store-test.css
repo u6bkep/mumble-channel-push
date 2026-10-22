@@ -1,0 +1,10 @@
+body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+.summary { font-weight: bold; padding: 8px 12px; border: 2px solid; display: inline-block; }
+.summary.pass { color: #0a6b2a; }
+.summary.fail { color: #b00020; }
+.summary.running { color: #555; }
+li { margin: 2px 0; }
+li.group { list-style: none; margin-top: 12px; font-weight: bold; }
+.pass::before { content: "PASS "; color: #0a6b2a; font-weight: bold; }
+.fail::before { content: "FAIL "; color: #b00020; font-weight: bold; }
+.detail { color: #555; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; }

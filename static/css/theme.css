@@ -1,0 +1,124 @@
+/* Theme tokens (spec E.5).
+ * The first block of each theme is ported verbatim from server_viewer.html.
+ * The second block adds the panel tokens. theme-init.js sets data-theme on
+ * <html> before first paint; :root alone is the light fallback. */
+
+:root,
+[data-theme="light"] {
+  /* viewer tokens (verbatim) */
+  --bg-color: #f5f5f5;
+  --container-bg: white;
+  --text-color: #333;
+  --header-color: #333;
+  --controls-bg: #f0f0f0;
+  --server-border: #ddd;
+  --server-name-color: #2a5885;
+  --channel-name-color: #4a76a8;
+  --muted-color: #999;
+  --loading-color: #666;
+  --error-bg: #ffeeee;
+  --error-color: red;
+  --empty-color: #aaa;
+  --timestamp-color: #999;
+  --input-border: #ccc;
+  --box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+
+  /* panel tokens */
+  --accent: #4a76a8;            /* = viewer --slider-active */
+  --accent-contrast: #ffffff;
+  --danger: #c62828;
+  --danger-contrast: #ffffff;
+  --danger-bg: #ffeeee;
+  --warn: #9a5b00;
+  --warn-bg: #fff3dc;
+  --ok: #2e7d32;
+  --surface-2: #f0f0f0;         /* = viewer --controls-bg */
+  --focus-ring: #2a5885;
+  --backdrop: rgba(0, 0, 0, 0.4);
+  --radius: 4px;
+  --row-height: 44px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  /* viewer tokens (verbatim) */
+  --bg-color: #121212;
+  --container-bg: #1e1e1e;
+  --text-color: #e0e0e0;
+  --header-color: #f0f0f0;
+  --controls-bg: #2a2a2a;
+  --server-border: #444;
+  --server-name-color: #4f8cc9;
+  --channel-name-color: #71a0d8;
+  --muted-color: #888;
+  --loading-color: #aaa;
+  --error-bg: #552222;
+  --error-color: #ff6666;
+  --empty-color: #777;
+  --timestamp-color: #888;
+  --input-border: #555;
+  --box-shadow: 0 2px 5px rgba(0, 0, 0, 0.3);
+
+  /* panel tokens */
+  --accent: #71a0d8;            /* = viewer --slider-active */
+  --accent-contrast: #121212;
+  --danger: #ff6666;
+  --danger-contrast: #121212;
+  --danger-bg: #552222;
+  --warn: #f0b04a;
+  --warn-bg: #4a3510;
+  --ok: #66bb6a;
+  --surface-2: #2a2a2a;         /* = viewer --controls-bg */
+  --focus-ring: #9cc0ea;
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --radius: 4px;
+  --row-height: 44px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+  color-scheme: dark;
+}
+
+/* Monochrome (e-ink). Meaning is never carried by colour alone: see the
+ * [data-theme="monochrome"] rules in base.css and components.css. */
+[data-theme="monochrome"] {
+  /* viewer tokens (verbatim) */
+  --bg-color: #ffffff;
+  --container-bg: #ffffff;
+  --text-color: #000000;
+  --header-color: #000000;
+  --controls-bg: #ffffff;
+  --server-border: #000000;
+  --server-name-color: #000000;
+  --channel-name-color: #000000;
+  --muted-color: #666666;
+  --loading-color: #333333;
+  --error-bg: #cccccc;
+  --error-color: #000000;
+  --empty-color: #666666;
+  --timestamp-color: #666666;
+  --input-border: #000000;
+  --box-shadow: none;
+
+  /* panel tokens */
+  --accent: #000000;            /* = viewer --slider-active */
+  --accent-contrast: #ffffff;
+  --danger: #000000;
+  --danger-contrast: #ffffff;
+  --danger-bg: #ffffff;
+  --warn: #000000;
+  --warn-bg: #ffffff;
+  --ok: #000000;
+  --surface-2: #ffffff;         /* = viewer --controls-bg */
+  --focus-ring: #000000;
+  --backdrop: rgba(255, 255, 255, 0.8);
+  --radius: 4px;
+  --row-height: 44px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+
+  color-scheme: light;
+}
