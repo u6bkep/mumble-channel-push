@@ -60,6 +60,8 @@ export function AppShell({
     const exit = () => {
       if (done) return;
       done = true;
+      // A double-click also selects the word under the pointer; drop it.
+      try { window.getSelection()?.removeAllRanges(); } catch (e) { /* ignore */ }
       onExitMinimal();
     };
     /** @param {PointerEvent} e */

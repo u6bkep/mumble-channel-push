@@ -124,7 +124,7 @@ export function AclRuleRow({
   return html`<li class=${cx('acl-rule', inherited && 'is-inherited', dimmed && 'is-dimmed', selected && 'is-selected', error && 'has-error')}
     ...${drag || {}}>
     <button type="button" class="acl-rule-main" aria-pressed=${onSelect ? String(!!selected) : undefined}
-      aria-label=${`${desc}${isPassword ? ', channel password' : ''}${inherited ? ', inherited' : ''}`}
+      aria-label=${`${desc}${isPassword ? ', channel password' : ''}${inherited ? ', inherited' : ''}; ${toks.length ? toks.map((t) => t.text).join(', ') : 'no permissions'}${nowhere ? '; applies nowhere' : ''}${error ? `; error: ${error}` : ''}`}
       onClick=${onSelect}>
       <span class="acl-rule-line">
         ${drag ? html`<span class="acl-grip" aria-hidden="true" title="Drag to reorder">⋮⋮</span>` : null}

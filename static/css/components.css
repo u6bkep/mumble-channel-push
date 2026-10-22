@@ -226,7 +226,9 @@ button.chip-main, a.chip-main { cursor: pointer; }
 
 /* ================================================================ sheets */
 
-html.modal-open, html.modal-open body { overflow: hidden; }
+/* html only: overflow on body too would make body a scroll container, and the sticky topbar
+ * would then scroll away with the page (it sticks to body, which never scrolls). */
+html.modal-open { overflow: hidden; }
 
 .sheet-layer { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-end; justify-content: center; }
 .sheet-backdrop { position: absolute; inset: 0; background: var(--backdrop); }
@@ -607,11 +609,11 @@ html.modal-open, html.modal-open body { overflow: hidden; }
   .app.has-nav { --bottom-inset: 0px; }
   .server-nav {
     position: sticky;
-    top: 52px;
+    top: 53px; /* the topbar is 53px: 44px buttons + 8px padding + 1px border */
     align-self: flex-start;
     width: 184px;
     flex: none;
-    height: calc(100vh - 52px);
+    height: calc(100vh - 53px); /* 52px left a 1px page overflow and a stray scrollbar */
     border-top: 0;
     border-right: 1px solid var(--server-border);
     padding: 8px 0;

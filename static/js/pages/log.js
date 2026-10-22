@@ -15,7 +15,8 @@
  * returning polls at once. A follow response with `exhausted: false` means more new entries
  * matched than `limit` (a gap), so the first page is reloaded instead of prepending.
  *
- * Actor chips (B.11): the session is still online with the same name -> UserSheet; else a
+ * Actor chips (B.11): the session is still online with the same name -> UserSheet (with the
+ * admin UserActions, as on Live; the route is admin-only); else a
  * registered actor (userid >= 0) -> /s/:sid/users/:uid; else a plain chip.
  */
 import { html, useState, useEffect, useMemo, useRef, useCallback } from '../../vendor/preact-htm.mjs';
@@ -31,6 +32,8 @@ import { EmptyState } from '../components/EmptyState.js';
 import { ErrorState } from '../components/ErrorState.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { UserSheet } from '../components/UserSheet.js';
+import { UserActions, liveCssReady } from '../components/UserActions.js';
+import { navigate } from '../lib/router.js';
 
 /** @typedef {import('../lib/types.js').LogEntry} LogEntry */
 /** @typedef {import('../lib/types.js').LogKind} LogKind */
@@ -56,6 +59,7 @@ export const cssReady = new Promise((resolve) => {
   setTimeout(() => resolve(undefined), 3000);
 });
 await cssReady;
+await liveCssReady; // UserActions' panel styles (css/live.css)
 
 // ------------------------------------------------------------------ constants
 
@@ -264,6 +268,9 @@ function LogView({ sid }) {
   const [pollError, setPollError] = useState(/** @type {any} */ (null));
   const [expanded, setExpanded] = useState(/** @type {Set<number>} */ (new Set()));
   const [session, setSession] = useState(/** @type {number|null} */ (null));
+  // UserSheet links: close the sheet, then navigate once its history entry is popped
+  // (Sheet's onAfterClose rule), as on the Live page.
+  const pendingNav = useRef(/** @type {string|null} */ (null));
 
   // Bumped on every first-page load; responses from an older generation are dropped.
   const gen = useRef(0);
@@ -510,7 +517,20 @@ function LogView({ sid }) {
       ? html`<button type="button" class="log-jump" onClick=${toTop}>
           <span aria-hidden="true">↑ </span>Newest<span class="log-jump-note"> · follow paused</span></button>`
       : null}
-    ${session != null ? html`<${UserSheet} sid=${sid} session=${session} open=${true} onClose=${() => setSession(null)} />` : null}
+    ${session != null
+      ? html`<${UserSheet} sid=${sid} session=${session} open=${true} onClose=${() => setSession(null)}
+          onAfterClose=${() => {
+            const h = pendingNav.current;
+            pendingNav.current = null;
+            if (h) navigate(h);
+          }}
+          actions=${(/** @type {any} */ u, /** @type {{disconnected: boolean}} */ { disconnected }) => html`<${UserActions}
+            sid=${sid} user=${u} disconnected=${disconnected} onGone=${() => setSession(null)}
+            go=${(/** @type {string} */ href) => {
+              pendingNav.current = href;
+              setSession(null);
+            }} />`} />`
+      : null}
   </section>`;
 }
 

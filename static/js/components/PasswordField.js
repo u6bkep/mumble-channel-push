@@ -3,7 +3,8 @@
  * PasswordField (spec C.18).
  *
  *   <PasswordField label="Password" value=${pw} onChange=${setPw} generate? copy=true
- *                  autocomplete="new-password" error? help? dirty? required? readOnly? />
+ *                  autocomplete="new-password" error? help? dirty? required? readOnly? aria-label? />
+ *                  (aria-label names the input when label is null, e.g. a config row)
  *
  * Show/Hide toggle, optional Generate (16 chars, base62, crypto.getRandomValues
  * with rejection sampling; reveals the value) and Copy. generatePassword(len)
@@ -59,7 +60,7 @@ export function PasswordField(props) {
   const {
     label = 'Password', help = null, error = null, dirty = false, required = false, id = '',
     value = '', onChange = undefined, generate = false, copy = true, readOnly = false,
-    autocomplete = 'new-password', placeholder = undefined,
+    autocomplete = 'new-password', placeholder = undefined, 'aria-label': ariaLabel = undefined,
   } = props;
   const fid = useFieldId(id);
   const [shown, setShown] = useState(false);
@@ -78,7 +79,7 @@ export function PasswordField(props) {
     <div class="input-group password-field">
       <input id=${fid} class="input mono" type=${shown ? 'text' : 'password'} value=${value ?? ''}
         readOnly=${readOnly} required=${required} autocomplete=${autocomplete} placeholder=${placeholder}
-        autocapitalize="off" spellcheck=${false}
+        aria-label=${ariaLabel} autocapitalize="off" spellcheck=${false}
         aria-invalid=${error ? 'true' : undefined} aria-describedby=${describedBy(fid, help, error)}
         onInput=${(e) => onChange && onChange(e.currentTarget.value)} />
       <div class="input-group-buttons">

@@ -369,7 +369,7 @@ function EditableRow({ row, sid, running = true, desktop = false, onSaved, onDir
       min=${row.min ?? undefined} max=${row.max ?? undefined} error=${fieldError} aria-label=${name}
       onChange=${(n) => onDraft(n == null ? '' : String(Math.trunc(n)))} />`;
   } else if (t === 'secret') {
-    editor = html`<${PasswordField} id=${fid} label=${null} value=${draft} onChange=${onDraft} error=${fieldError}
+    editor = html`<${PasswordField} id=${fid} label=${null} aria-label=${name} value=${draft} onChange=${onDraft} error=${fieldError}
       autocomplete="new-password" placeholder=${row.default ? undefined : 'not set'} />`;
   } else if (t === 'html') {
     editor = html`<${Textarea} id=${fid} value=${draft} onChange=${onDraft} rows=${desktop ? 3 : 5} mono error=${fieldError}

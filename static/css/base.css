@@ -132,9 +132,22 @@ textarea {
   box-shadow: none !important;
 }
 
+/* E.5 says grayscale(1) contrast(1.4), but that washes the yellow registered/comment icons
+ * out to near-white and leaves red/blue/green mutes as indistinguishable mid-greys. Solid
+ * black silhouettes read on e-ink; server-applied and suppressed states get a box (below)
+ * because their icons differ from the self ones by colour only. */
 [data-theme="monochrome"] img.icon,
 [data-theme="monochrome"] .icon img {
-  filter: grayscale(1) contrast(1.4);
+  filter: brightness(0);
+}
+[data-theme="monochrome"] img.user-icon[data-status="mute"],
+[data-theme="monochrome"] img.user-icon[data-status="deaf"] {
+  outline: 1px solid #000;
+  outline-offset: 1px;
+}
+[data-theme="monochrome"] img.user-icon[data-status="suppress"] {
+  outline: 1px dashed #000;
+  outline-offset: 1px;
 }
 
 @media (prefers-reduced-motion: reduce) {

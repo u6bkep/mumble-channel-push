@@ -64,7 +64,7 @@ export function StatusIcons({ user, identity = true }) {
   const list = userStatuses(user, { identity });
   if (list.length === 0) return null;
   return html`<span class="status-icons">${list.map(
-    (s) => html`<img key=${s.key} class="icon user-icon" src=${s.src} alt=${s.label} title=${s.label} width="16" height="16" />`,
+    (s) => html`<img key=${s.key} class="icon user-icon" data-status=${s.key} src=${s.src} alt=${s.label} title=${s.label} width="16" height="16" />`,
   )}</span>`;
 }
 
