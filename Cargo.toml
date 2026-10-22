@@ -37,3 +37,6 @@ tls = ["axum-server/tls-rustls", "dep:rustls"]
 [build-dependencies]
 bindgen = "0.70"
 cc = "1.1"
+
+[workspace]
+members = ["crates/*"]

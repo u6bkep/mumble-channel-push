@@ -1,0 +1,14 @@
+[package]
+name = "ice"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal native ZeroC Ice client/server for talking to Mumble (murmur): protocol 1.0, encoding 1.1, TCP only"
+
+[dependencies]
+tokio = { version = "1.40", features = ["net", "io-util", "sync", "rt", "macros", "time"] }
+thiserror = "1.0"
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1.40", features = ["full"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
