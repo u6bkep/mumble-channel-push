@@ -182,6 +182,9 @@ impl AppState {
     /// according to the mirror.
     pub fn running_server(&self, who: &Principal, sid: i32) -> ApiResult<Server> {
         let s = self.scoped_server(who, sid)?;
+        if !self.mirror.exists(sid) {
+            return Err(ApiError::not_found("server", format!("Server {sid} not found")));
+        }
         if !self.mirror.is_running(sid) {
             return Err(ApiError::server_stopped(sid));
         }

@@ -147,7 +147,7 @@ async fn remove(
 // --- read-modify-write -----------------------------------------------------------
 
 /// Per-server write locks. Entries are never removed; there is one per sid.
-fn server_lock(sid: i32) -> Arc<tokio::sync::Mutex<()>> {
+pub(super) fn server_lock(sid: i32) -> Arc<tokio::sync::Mutex<()>> {
     static LOCKS: OnceLock<Mutex<HashMap<i32, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
     LOCKS
         .get_or_init(Default::default)
@@ -192,11 +192,11 @@ fn find_written(after: &[Ban], written: &Ban) -> Ban {
 
 // --- encoding --------------------------------------------------------------------
 
-fn list_etag(bans: &[Ban]) -> String {
+pub(super) fn list_etag(bans: &[Ban]) -> String {
     etag_of(&serde_json::to_vec(bans).unwrap_or_default())
 }
 
-fn ban_id(b: &Ban) -> String {
+pub(super) fn ban_id(b: &Ban) -> String {
     let canon = json!([
         hex::encode(&b.address.0),
         b.bits,
@@ -215,7 +215,7 @@ fn is_hash_only(b: &Ban) -> bool {
 
 /// CIDR text for a stored ban address; IPv4-mapped addresses with at least
 /// 96 bits are given in IPv4 terms. `None` for a hash-only ban.
-fn render_address(b: &Ban) -> Option<String> {
+pub(super) fn render_address(b: &Ban) -> Option<String> {
     if is_hash_only(b) {
         return None;
     }
@@ -227,7 +227,7 @@ fn render_address(b: &Ban) -> Option<String> {
     })
 }
 
-fn ban_json(b: &Ban, now: i64) -> Value {
+pub(super) fn ban_json(b: &Ban, now: i64) -> Value {
     let expires_at = (b.duration > 0).then(|| b.start as i64 + b.duration as i64);
     json!({
         "id": ban_id(b),
