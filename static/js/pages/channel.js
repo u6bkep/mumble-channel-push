@@ -12,7 +12,9 @@
  * Properties form (name, position, description): one PATCH with only the changed fields,
  * through DirtyBar (Save changes / Discard, plus beforeunload and the router leave guard).
  * A field the user has not touched follows live updates; a touched field whose live value
- * changes underneath shows "Changed elsewhere" with a Reload button.
+ * changes underneath shows "Changed elsewhere" with a Reload button. The form is inert while
+ * a save is in flight; a successful save clears only the fields it sent whose draft still
+ * holds the sent value.
  * Name checks are advisory (server `channelname` pattern, sibling collision, length);
  * description gets a warning when `allowhtml` is false.
  *
@@ -105,6 +107,8 @@ export default function ChannelPage({ params }) {
   };
   /** @type {[Partial<Record<FieldKey, any>>, any]} */
   const [draft, setDraft] = useState({});
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   /** Live value of each field when the user started editing it. */
   const [editBase, setEditBase] = useState(/** @type {Partial<Record<FieldKey, any>>} */ ({}));
   const [saving, setSaving] = useState(false);
@@ -148,7 +152,12 @@ export default function ChannelPage({ params }) {
     if (!dirtyKeys.length) return;
     /** @type {Record<string, any>} */
     const body = {};
-    for (const k of dirtyKeys) body[k] = k === 'name' ? String(draft.name).trim() : draft[k];
+    /** @type {Partial<Record<FieldKey, any>>} the draft values sent (name untrimmed) */
+    const sent = {};
+    for (const k of dirtyKeys) {
+      sent[k] = draft[k];
+      body[k] = k === 'name' ? String(draft.name).trim() : draft[k];
+    }
     if ('name' in body && !body.name) {
       setFieldErr({ name: 'A name is required.' });
       return;
@@ -162,7 +171,17 @@ export default function ChannelPage({ params }) {
       const { data } = await api.patch(`/servers/${sid}/channels/${cid}`, { body });
       applyMutation(sid, data);
       if ('description' in body) setDet((x) => (x.d ? { ...x, d: { ...x.d, description: body.description } } : x));
-      discard();
+      // Clear only what was sent and not edited since (Discard may have run meanwhile).
+      const done = /** @type {FieldKey[]} */ (Object.keys(sent)).filter((k) => k in draftRef.current && draftRef.current[k] === sent[k]);
+      /** @template T @param {Partial<Record<FieldKey, T>>} o */
+      const without = (o) => {
+        const n = { ...o };
+        for (const k of done) delete n[k];
+        return n;
+      };
+      setDraft(without);
+      setEditBase(without);
+      setFieldErr(without);
       toast(`Saved ${data.channel ? data.channel.name : 'channel'}`, { kind: 'success' });
     } catch (e) {
       const a = /** @type {any} */ (e);
@@ -355,7 +374,8 @@ export default function ChannelPage({ params }) {
     return html`${warn ? html`<span class="rg-warn">⚠ ${warn}</span>` : null}${warn && c ? ' ' : null}${c}`;
   };
 
-  const props = html`<section class="card rg-card" aria-labelledby="rg-props-h">
+  const props = html`<section class="card rg-card" aria-labelledby="rg-props-h" inert=${saving}
+    aria-busy=${saving ? 'true' : undefined}>
     <h3 class="rg-section-title" id="rg-props-h">Properties</h3>
     ${isRoot
       ? html`<div class="field"><div class="field-label-row"><span class="field-label">Name</span></div>

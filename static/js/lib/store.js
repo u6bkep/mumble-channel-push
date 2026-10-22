@@ -17,6 +17,11 @@
  *   - Mutation responses {rev, user|channel} go through applyMutation(): the entity is applied
  *     when rev > state.rev, but state.rev is NOT advanced (the stream echo does that).
  *
+ * Server set: a `hello` prunes the sids its stream covers but does not list (with a
+ * `servers=` filter only sids inside the filter are judged). The store remembers that scope,
+ * updated by `server` / `server_removed`, so a late GET /servers response (seedServers)
+ * cannot re-create a server the stream has already ruled out.
+ *
  * Besides the per-sid state the store holds `me` (GET /api/v1/me), the stream state written
  * by events.js, a small `ui` slice (kiosk mode, server filter) and a registrations cache.
  */
@@ -80,6 +85,13 @@ let meState = { status: 'idle', me: null, error: null };
 let streamState = { state: 'connecting', daemon: { ice_connected: true }, role: null, servers: null, failures: 0, since: null };
 /** @type {UiState} */
 let uiState = { minimal: false, serversFilter: null };
+/**
+ * What the latest hello said about the server set: `filter` is the stream's `servers=` (null
+ * = every in-scope server) and `sids` the servers that exist inside it, kept current by
+ * `server` / `server_removed`. null before the first hello.
+ * @type {{filter: Set<number>|null, sids: Set<number>}|null}
+ */
+let streamScope = null;
 
 /** @type {Map<string, Set<() => void>>} */
 const listeners = new Map();
@@ -202,8 +214,10 @@ export function applyEvent(ev) {
     case 'snapshot':
       return applySnapshot(d);
     case 'server':
+      if (streamScope) streamScope.sids.add(d.sid);
       return applyServer(d.sid, d.server);
     case 'server_removed': {
+      if (streamScope) streamScope.sids.delete(d.sid);
       if (!sids.has(d.sid)) return 'ignored';
       sids.delete(d.sid);
       registrationsCache.delete(d.sid);
@@ -223,8 +237,8 @@ export function applyEvent(ev) {
       if (!d.ice_connected) markAllNotLive();
       return 'applied';
     case 'hello':
-      // events.js calls resetForHello() itself with the real `filtered` flag.
-      resetForHello(d, { filtered: false });
+      // events.js calls resetForHello() itself with the stream's real filter.
+      resetForHello(d, { filter: null });
       return 'applied';
     default:
       return 'ignored';
@@ -360,18 +374,21 @@ function applyInvalidate(d) {
 }
 
 /**
- * hello starts a new stream generation. Records role/daemon, and when the stream is not
- * filtered by `servers=`, forgets sids the stream no longer covers (deleted or out of scope
- * while we were disconnected).
+ * hello starts a new stream generation. Records role/daemon and forgets sids the stream
+ * covers but no longer lists (deleted or out of scope while we were disconnected): every
+ * unlisted sid when the stream is unfiltered, else only unlisted sids inside `filter`.
  * @param {import('./types.js').HelloEvent} hello
- * @param {{filtered: boolean}} opts
+ * @param {{filter: number[]|null}} opts   the stream's `servers=` filter, null for none
  */
-export function resetForHello(hello, { filtered }) {
-  if (!filtered && Array.isArray(hello.servers)) {
+export function resetForHello(hello, { filter }) {
+  if (Array.isArray(hello.servers)) {
     const keep = new Set(hello.servers);
+    const judged = filter && filter.length ? new Set(filter) : null;
+    streamScope = { filter: judged, sids: new Set(keep) };
     for (const sid of [...sids.keys()]) {
-      if (!keep.has(sid)) {
+      if (!keep.has(sid) && (!judged || judged.has(sid))) {
         sids.delete(sid);
+        registrationsCache.delete(sid);
         emitSid(sid);
       }
     }
@@ -395,11 +412,13 @@ export function markAllNotLive() {
 
 /**
  * Seed summaries from GET /api/v1/servers. Never overrides a sid that already has a
- * snapshot (the stream is fresher).
+ * snapshot (the stream is fresher), and never re-creates a sid the latest hello (or a later
+ * server_removed) ruled out: the response may predate them.
  * @param {ServerSummary[]} list
  */
 export function seedServers(list) {
   for (const s of list) {
+    if (streamScope && (!streamScope.filter || streamScope.filter.has(s.sid)) && !streamScope.sids.has(s.sid)) continue;
     const st = sids.get(s.sid);
     if (!st) {
       sids.set(s.sid, emptyState(s.sid, s));
@@ -601,6 +620,7 @@ export function _resetForTests() {
   mePromise = null;
   streamState = { state: 'connecting', daemon: { ice_connected: true }, role: null, servers: null, failures: 0, since: null };
   uiState = { minimal: false, serversFilter: null };
+  streamScope = null;
   registrationsCache.clear();
   for (const t of ['servers', 'me', 'stream', 'ui']) emit(t);
 }

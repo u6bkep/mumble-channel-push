@@ -13,7 +13,9 @@
  *                                   hidden when `detailed`
  *        go=${(href) => ...}?       how to follow a link (default navigate(href)); a modal
  *                                   sheet passes "close, then navigate after close"
- *        onGone=${() => ...}? />`}  called after a successful kick (or ban with kick)
+ *        onGone=${() => ...}? />`}  called after a successful kick (or ban with kick; then
+ *                                   only once the Ban sheet has closed and popped its
+ *                                   history entry, so onGone may navigate)
  *   />
  *
  * Actions: Mute / Deafen / Priority toggles (PATCH, un-mute and un-deafen get an undo toast),
@@ -230,6 +232,8 @@ export function UserActions({ sid, user, disconnected = false, detailed = false,
   const [flow, setFlow] = useState(/** @type {null|'move'|'message'|'comment'|'register'|'ban'} */ (null));
   const [pending, setPending] = useState(/** @type {null|{key: string, value: boolean}} */ (null));
   const [registered, setRegistered] = useState(/** @type {number|null} */ (null));
+  /** Set by a ban with kick: run onGone from the Ban sheet's onAfterClose (Sheet.js rule). */
+  const goneAfterBan = useRef(false);
   const detail = useSessionDetail(sid, session, detailed);
   const follow = go || ((href) => navigate(href));
   const name = user.name;
@@ -388,7 +392,12 @@ export function UserActions({ sid, user, disconnected = false, detailed = false,
         }} />
     </${Sheet}>
 
-    <${Sheet} open=${flow === 'ban'} onClose=${() => setFlow(null)} title=${`Ban ${name}`}>
+    <${Sheet} open=${flow === 'ban'} onClose=${() => setFlow(null)} title=${`Ban ${name}`}
+      onAfterClose=${() => {
+        if (!goneAfterBan.current) return;
+        goneAfterBan.current = false;
+        if (onGone) onGone();
+      }}>
       ${off ? html`<${GoneBanner} name=${name} />` : null}
       ${detail.loading && !detail.data
         ? html`<${Skeleton} rows=${4} label="Loading session" />`
@@ -399,8 +408,8 @@ export function UserActions({ sid, user, disconnected = false, detailed = false,
               const { data } = await api.post(`/servers/${sid}/sessions/${session}/ban`, { body });
               const kicked = !!body.kick;
               toast(`Banned ${name}${kicked ? ' and kicked them' : ''}`, { kind: 'success' });
+              if (kicked) goneAfterBan.current = true;
               setFlow(null);
-              if (kicked && onGone) onGone();
               return data;
             }} />`}
     </${Sheet}>

@@ -8,6 +8,9 @@
  *     UserPicker=${Comp}                 {sid, value, onPick(uid, name), label} (page-provided)
  *     readOnly? inherited? source="Root"? onCopyHere?   inherited rules: read-only + "Copy here"
  *     isPassword? passwordHref?          channel-password convention hint (B.5)
+ *     onNavigate?                        (href) => void: follow the hint's link this way
+ *                                        (inside a modal Sheet: close it, then navigate
+ *                                        from onAfterClose); default a plain router link
  *     error?                             server-side validation message for this rule
  *     actions=${vnode}?                  ↑ ↓ Duplicate Delete (the page decides where they go) />
  *
@@ -34,12 +37,13 @@ let seq = 0;
  * @param {{rule: AclRule, onChange?: (r: AclRule) => void, isRoot?: boolean, sid: number,
  *   userNames?: Object<string,string>, groupSuggestions?: string[], UserPicker?: any,
  *   readOnly?: boolean, inherited?: boolean, source?: string|null, onCopyHere?: () => void,
- *   isPassword?: boolean, passwordHref?: string, error?: string|null, actions?: any}} props
+ *   isPassword?: boolean, passwordHref?: string, onNavigate?: (href: string) => void,
+ *   error?: string|null, actions?: any}} props
  */
 export function AclRuleEditor({
   rule, onChange = undefined, isRoot = false, sid, userNames = {}, groupSuggestions = [], UserPicker = null,
   readOnly = false, inherited = false, source = null, onCopyHere = undefined, isPassword = false, passwordHref = '',
-  error = null, actions = null,
+  onNavigate = undefined, error = null, actions = null,
 }) {
   const idRef = useRef('');
   if (!idRef.current) idRef.current = `are${++seq}`;
@@ -72,7 +76,13 @@ export function AclRuleEditor({
       ? html`<div class="acl-note acl-note-pw">
           <p><span aria-hidden="true">🔒 </span>This rule is part of the channel password (Mumble's <code>#password</code>
             access-token convention). Change the password from
-            ${passwordHref ? html`<a href=${passwordHref}>Channel detail</a>` : 'Channel detail'}; editing it here also works.</p>
+            ${passwordHref
+              ? html`<a href=${passwordHref} onClick=${(/** @type {MouseEvent} */ e) => {
+                  if (!onNavigate || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  onNavigate(passwordHref);
+                }}>Channel detail</a>`
+              : 'Channel detail'}; editing it here also works.</p>
         </div>`
       : null}
     ${error && !inlineErr ? html`<p class="field-error" role="alert"><span aria-hidden="true">⚠ </span>${error}</p>` : null}

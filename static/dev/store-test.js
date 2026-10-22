@@ -129,8 +129,12 @@ async function testStore() {
   eq('rev after gap', store.getSid(1)?.rev, 20);
 
   eq('mutation response newer than store applies', store.applyMutation(1, { rev: 21, user: user(4, 2, 'dave', { mute: true }) }), 'applied');
-  eq('echo of the same rev is stale', store.applyEvent({ type: 'user', data: { sid: 1, rev: 21, user: user(4, 2, 'dave', { mute: true }), cause: 'state' } }), 'stale');
+  eq('mutation response does not advance rev', store.getSid(1)?.rev, 20);
   eq('mutation applied state', store.getSid(1)?.users.get(4)?.mute, true);
+  eq('stale mutation response (rev <= store rev) dropped', store.applyMutation(1, { rev: 20, user: user(4, 0, 'dave') }), 'stale');
+  // The stream echo is what advances rev (the response may overtake lower-rev events).
+  eq('echo of the mutation applies', store.applyEvent({ type: 'user', data: { sid: 1, rev: 21, user: user(4, 2, 'dave', { mute: true }), cause: 'state' } }), 'applied');
+  eq('echo advances rev', store.getSid(1)?.rev, 21);
 
   // server stop / start
   store.applyEvent({ type: 'server', data: { sid: 1, server: server1({ running: false, online: 0, started_at: null }) } });
@@ -150,11 +154,26 @@ async function testStore() {
   store.applyEvent({ type: 'server_removed', data: { sid: 7 } });
   eq('server_removed deletes it', store.getServers().map((s) => s.sid), [1]);
   store.applyEvent({ type: 'server', data: { sid: 8, server: server1({ sid: 8 }) } });
-  store.resetForHello({ protocol: 1, role: 'admin', servers: [1], daemon: { ice_connected: true, version: 'x' } }, { filtered: true });
-  eq('filtered hello does not prune', store.getServers().map((s) => s.sid), [1, 8]);
-  store.resetForHello({ protocol: 1, role: 'admin', servers: [1], daemon: { ice_connected: true, version: 'x' } }, { filtered: false });
+  store.resetForHello({ protocol: 1, role: 'admin', servers: [1], daemon: { ice_connected: true, version: 'x' } }, { filter: [1] });
+  eq('filtered hello does not prune sids outside its filter', store.getServers().map((s) => s.sid), [1, 8]);
+  store.resetForHello({ protocol: 1, role: 'admin', servers: [1], daemon: { ice_connected: true, version: 'x' } }, { filter: null });
   eq('unfiltered hello prunes sids not in the stream', store.getServers().map((s) => s.sid), [1]);
   eq('hello records role', store.getStream().role, 'admin');
+  store.applyEvent({ type: 'server', data: { sid: 8, server: server1({ sid: 8 }) } });
+  store.applyEvent({ type: 'server', data: { sid: 9, server: server1({ sid: 9 }) } });
+  store.resetForHello({ protocol: 1, role: 'admin', servers: [1], daemon: { ice_connected: true, version: 'x' } }, { filter: [1, 9] });
+  eq('filtered hello prunes unlisted sids inside its filter', store.getServers().map((s) => s.sid), [1, 8]);
+  store.seedServers([server1(), server1({ sid: 9 }), server1({ sid: 10 })]);
+  eq('seed skips a sid the filtered hello ruled out, seeds outside the filter', store.getServers().map((s) => s.sid), [1, 8, 10]);
+  store.resetForHello({ protocol: 1, role: 'admin', servers: [1], daemon: { ice_connected: true, version: 'x' } }, { filter: null });
+  store.seedServers([server1({ sid: 8 })]);
+  eq('late seed does not re-create a sid pruned by hello', store.getServers().map((s) => s.sid), [1]);
+  store.applyEvent({ type: 'server', data: { sid: 8, server: server1({ sid: 8, running: false }) } });
+  store.seedServers([server1({ sid: 8 })]);
+  eq('a server event brings it back into scope (seeded)', store.getSid(8)?.server.running, true);
+  store.applyEvent({ type: 'server_removed', data: { sid: 8 } });
+  store.seedServers([server1({ sid: 8 })]);
+  eq('late seed does not re-create a sid removed by server_removed', store.getServers().map((s) => s.sid), [1]);
 
   // daemon down
   store.applyEvent({ type: 'daemon', data: { ice_connected: false } });
@@ -250,6 +269,7 @@ async function testReconnect() {
     EventSourceImpl: FakeES,
     backoffMs: [30, 30, 30],
     watchdogMs: 400,
+    resumeStaleMs: 200,
     probe: async () => {
       probes++;
       return probeResult;
@@ -320,8 +340,20 @@ async function testReconnect() {
   es6.open();
   es6.emit('hello', { protocol: 1, role: 'admin', servers: [1], daemon: { ice_connected: true, version: '1.5.735' } });
   eq('recovers to live', store.getStream().state, 'live');
+  es6.emit('snapshot', snap(50));
+
+  // Resume (visibilitychange -> visible): a "live" stream silent past resumeStaleMs reopens.
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+  document.dispatchEvent(new Event('visibilitychange'));
+  eq('resume right after a frame keeps the stream', FakeES.instances.length, 6);
+  await sleep(250);
+  document.dispatchEvent(new Event('visibilitychange'));
+  delete (/** @type {any} */ (document)).visibilityState;
+  eq('resume after 250 ms of silence reopens the stream', FakeES.instances.length, 7);
+  check('the silent source was closed', es6.closed);
+  eq('sids not live until the new snapshot', store.getSid(1)?.live, false);
   disconnect();
-  check('disconnect closes the source', es6.closed);
+  check('disconnect closes the source', FakeES.instances[6].closed);
 }
 
 // ---------------------------------------------------------------- C. mock end to end

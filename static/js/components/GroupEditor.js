@@ -12,10 +12,12 @@
  *
  * Member lists (murmur getACL semantics: members = parent's members + add − remove):
  *   - Members added here: `add`, each removable; "+ Add member" picks a registered user.
- *   - Inherited members: the parent's members (members − add, plus the loaded `remove`
- *     entries, which were inherited before being excluded) minus the current add/remove.
- *     Each has "Exclude" (adds to `remove`).
- *   - Excluded: `remove`, each with "Un-exclude".
+ *   - Inherited members: the parent's members as far as the document shows them
+ *     (members − add) minus the current add/remove. Each has "Exclude" (adds to `remove`).
+ *   - Excluded: `remove`, each with "Un-exclude". A loaded `remove` entry may or may not be
+ *     a parent member (murmur keeps any uid there), so an un-excluded uid is not listed as
+ *     inherited; it is named in a note instead ("member here only if the parent group has
+ *     them", known after saving).
  *   - Effective members: read-only, as murmur computed them at load time (corrected for a
  *     non-inheriting own group, where getACL still counts the parent's members).
  * Limits of a single getACL document: a parent member who is also in `add` cannot be told
@@ -45,7 +47,7 @@ export function parentMembers(source) {
   if (!source) return [];
   if (source.inherited) return sorted(source.members);
   const add = new Set(source.add);
-  return sorted([...source.members.filter((u) => !add.has(u)), ...source.remove]);
+  return sorted(source.members.filter((u) => !add.has(u)));
 }
 
 /**
@@ -96,6 +98,10 @@ export function GroupEditor({
   const addSet = new Set(group.add);
   const removeSet = new Set(group.remove);
   const inheritedList = byName(parentMembers(source).filter((u) => !addSet.has(u) && !removeSet.has(u)));
+  // Loaded exclusions taken back: whether they are parent members is unknown until saved.
+  const unexcluded = source && !source.inherited
+    ? byName(source.remove.filter((u) => !addSet.has(u) && !removeSet.has(u)))
+    : [];
 
   return html`<div class="grp-editor stack">
     <div class="grp-name-row row">
@@ -135,6 +141,10 @@ export function GroupEditor({
               aria-label=${`Exclude ${who(u)}`}>Exclude</${Button}>
           </li>`)}</ul>`
         : html`<p class="muted small">${source ? 'None.' : 'Known after saving.'}</p>`}
+      ${unexcluded.length
+        ? html`<p class="small muted">No longer excluded: ${unexcluded.map(who).join(', ')}. Each is a member here
+            only if the parent group has them (shown after saving).</p>`
+        : null}
     </section>
 
     <section class="grp-section">

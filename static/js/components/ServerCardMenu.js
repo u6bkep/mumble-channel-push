@@ -12,7 +12,13 @@
  * Every flow resolves to true when the action ran, false when it was cancelled or failed
  * (failures are toasted). Successful responses are applied to the store as if they were
  * the stream's `server` / `server_removed` events, so the UI does not wait for the echo;
- * the echo is idempotent. Confirmations follow B "Destructive actions":
+ * the echo is idempotent. `server` events carry no rev, so a start/stop/restart response
+ * is applied only if the store's summary object for that sid is still the one it held when
+ * the request was sent. Any stream change replaces that object (summaries are immutable),
+ * so if the stream already moved on (our echo, or a later change from elsewhere) it is at
+ * least as fresh and the response is dropped. Comparing running/started_at instead would
+ * miss start -> echo -> stop elsewhere -> late start response (the fields match again).
+ * Confirmations follow B "Destructive actions":
  *   - Start: no confirmation. Ice's start does not persist `boot` [ice §B lifecycle]; the
  *     spec's "Keep starting on daemon boot" checkbox (checked) becomes the default Start
  *     item (set_boot: true) plus, only when boot is currently off, a "Start once" item.
@@ -47,9 +53,21 @@ function toastError(what, err) {
   toast(`${what}: ${d.message || d.title}`, { kind: 'error' });
 }
 
-/** Apply a ServerSummary response as the stream would. @param {ServerSummary} summary */
-function applySummary(summary) {
-  if (summary && typeof summary.sid === 'number') applyEvent({ type: 'server', data: { sid: summary.sid, server: summary } });
+/** The store's summary object for a sid, compared by identity across a request. @param {number} sid */
+function lifecycleOf(sid) {
+  const st = getSid(sid);
+  return st ? st.server : null;
+}
+
+/**
+ * Apply a ServerSummary response as the stream would, unless the store's summary for that sid
+ * changed since the request was sent (`before` = lifecycleOf(sid) at that time).
+ * @param {ServerSummary} summary @param {ServerSummary|null} before
+ */
+function applySummary(summary, before) {
+  if (!summary || typeof summary.sid !== 'number') return;
+  if (lifecycleOf(summary.sid) !== before) return;
+  applyEvent({ type: 'server', data: { sid: summary.sid, server: summary } });
 }
 
 /** @typedef {{onRequest?: () => void}} FlowOpts  onRequest: called when the request is sent */
@@ -58,9 +76,10 @@ function applySummary(summary) {
 export async function startServer(st, { setBoot = true, onRequest } = {}) {
   const s = st.server;
   if (onRequest) onRequest();
+  const before = lifecycleOf(st.sid);
   try {
     const { data } = await api.post(`/servers/${st.sid}/start`, { body: { set_boot: setBoot } });
-    applySummary(data);
+    applySummary(data, before);
     toast(`Started ${serverLabel(s)}`, { kind: 'success' });
     return true;
   } catch (err) {
@@ -112,12 +131,13 @@ async function stopOrRestart(st, kind, { onRequest } = {}) {
     const message = online > 0 && values.message.trim() ? values.message.trim() : null;
     if (onRequest) onRequest();
     const t = toast(`${isStop ? 'Stopping' : 'Restarting'} ${serverLabel(s)}…`, { timeout: 0 });
+    const before = lifecycleOf(st.sid);
     try {
       const { data } = isStop
         ? await api.post(`/servers/${st.sid}/stop`, { body: { message, set_boot_false: !!values.noboot } })
         : await api.post(`/servers/${st.sid}/restart`, { body: { message } });
       t.dismiss();
-      applySummary(data);
+      applySummary(data, before);
       toast(`${isStop ? 'Stopped' : 'Restarted'} ${serverLabel(s)}`, { kind: 'success' });
       return true;
     } catch (err) {

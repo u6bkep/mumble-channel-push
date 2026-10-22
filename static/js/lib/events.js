@@ -10,20 +10,22 @@
  *
  * Reconnect policy (C lib table, D.9):
  *   - On EventSource `error` the source is closed and reopened by us (not by the browser)
- *     after a backoff of 1, 2, 5, 10, 30, 30, ... seconds. Every sid is marked not live
- *     until its fresh snapshot arrives. A `hello` resets the failure count.
+ *     after a backoff of 1, 2, 5, 10, 30, 30, ... seconds. Every (re)open marks every sid
+ *     not live until its fresh snapshot arrives (this also covers sids a new `servers=`
+ *     filter no longer streams). A `hello` resets the failure count.
  *   - visibilitychange -> visible (and window `online`) reconnects immediately unless live.
+ *     On visible, a "live" stream whose last frame is older than 20 s is reopened too: a
+ *     phone resuming from the background can hold a dead socket that only the 45 s
+ *     watchdog would notice, showing stale data as live until then.
  *   - Watchdog: 45 s without any frame means dead.
  *   - After 3 consecutive failures, GET /api/v1/me tells a 401 (redirect to login) apart
  *     from the network being down (state 'down').
  *
  * WATCHDOG NOTE (deviation from D.9): an SSE comment line (`: ka`) is invisible to
- * EventSource listeners, so a browser cannot observe it. For the 45 s watchdog to work on a
- * quiet server the backend must ALSO send a named keep-alive every 15 s:
+ * EventSource listeners, so a browser cannot observe it. The watchdog and the resume check
+ * rely on the backend ALSO sending a named keep-alive every 15 s (src/api/events.rs does):
  *     event: ka
  *     data: {}
- * Until it does, a quiet stream is torn down and reopened every 45 s (harmless: the
- * reconnect fetches fresh snapshots, but it is wasted work).
  */
 
 import { applyEvent, resetForHello, markAllNotLive, setStream } from './store.js';
@@ -36,6 +38,8 @@ export const EVENT_TYPES = Object.freeze([
 
 const DEFAULT_BACKOFF_MS = [1000, 2000, 5000, 10000, 30000];
 const WATCHDOG_MS = 45_000;
+/** On resume, a live stream silent for longer than this is reopened (ka arrives every 15 s). */
+const RESUME_STALE_MS = 20_000;
 const PROBE_AFTER_FAILURES = 3;
 
 /**
@@ -59,6 +63,7 @@ async function probeMe() {
  * @property {any} [EventSourceImpl]         injectable for tests (default window.EventSource)
  * @property {number[]} [backoffMs]
  * @property {number} [watchdogMs]
+ * @property {number} [resumeStaleMs]
  * @property {() => Promise<'ok'|'unauthenticated'|'unreachable'>} [probe]
  */
 
@@ -105,6 +110,7 @@ function createConnection({
   EventSourceImpl = globalThis.EventSource,
   backoffMs = DEFAULT_BACKOFF_MS,
   watchdogMs = WATCHDOG_MS,
+  resumeStaleMs = RESUME_STALE_MS,
   probe = probeMe,
 } = {}) {
   const filtered = Array.isArray(servers) && servers.length > 0;
@@ -114,6 +120,7 @@ function createConnection({
   let es = null;
   let closed = false;
   let live = false; // hello received on the current source
+  let lastFrameAt = 0; // ms timestamp of the last frame on the current source
   let failures = 0;
   /** @type {any} */
   let retryTimer = null;
@@ -132,6 +139,7 @@ function createConnection({
   function onFrame(e) {
     if (closed) return;
     armWatchdog();
+    lastFrameAt = Date.now();
     if (e.type === 'ka') return;
     let data;
     try {
@@ -143,7 +151,7 @@ function createConnection({
     if (e.type === 'hello') {
       live = true;
       failures = 0;
-      resetForHello(data, { filtered });
+      resetForHello(data, { filter: filtered ? /** @type {number[]} */ (servers) : null });
       setStream({ state: 'live', failures: 0 });
       return;
     }
@@ -171,6 +179,7 @@ function createConnection({
     retryTimer = null;
     if (closed) return;
     teardown();
+    markAllNotLive();
     setStream({ state: 'connecting' });
     try {
       es = new EventSourceImpl(url);
@@ -208,7 +217,13 @@ function createConnection({
   }
 
   function onVisibility() {
-    if (document.visibilityState === 'visible') reconnectNow();
+    if (document.visibilityState !== 'visible') return;
+    if (!closed && live && Date.now() - lastFrameAt > resumeStaleMs) {
+      console.info(`mpa events: resumed after ${Math.round((Date.now() - lastFrameAt) / 1000)}s without a frame, reconnecting`);
+      open();
+      return;
+    }
+    reconnectNow();
   }
 
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);

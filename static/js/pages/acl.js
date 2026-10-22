@@ -23,7 +23,10 @@
  * (or the stream coming back live) triggers a background GET: same etag -> nothing (our own
  * save's echo); clean draft -> replaced; dirty draft -> a "Changed elsewhere" banner with
  * Reload, edits kept. A generation counter (bumped on every adopt and save start) makes
- * background GETs that were overtaken by a newer document or a save no-ops.
+ * background GETs that were overtaken by a newer document or a save no-ops, and a per-call
+ * sequence number drops a background GET that resolves after a newer one already landed.
+ * A background GET that was in flight across a FAILED save is redone once the save ends
+ * (the save's generation bump made it a no-op, but nothing replaced the document).
  *
  * Pickers: user targets and group members use RegisteredUserPicker (F6) through the small
  * UserPicker wrapper below; Check user uses SessionPicker (F3). The desktop channel column
@@ -380,6 +383,8 @@ export default function AclPage({ params }) {
   const [sel, setSel] = useState(/** @type {Selection|null} */ (null));
   const [selGroup, setSelGroup] = useState(/** @type {string|null} */ (null));
   const [sheet, setSheet] = useState(false); // phone editor sheet
+  /** A link followed from the phone sheet: navigated to once the sheet has closed. */
+  const sheetHref = useRef(/** @type {string|null} */ (null));
   const [errors, setErrors] = useState(/** @type {Record<string, string>} */ ({})); // rule key / group name -> message
   const [remote, setRemote] = useState(/** @type {AclDoc|null} */ (null)); // newer doc seen while dirty
   const [conflict, setConflict] = useState(/** @type {null|{current: AclDoc|null}} */ (null));
@@ -392,6 +397,10 @@ export default function AclPage({ params }) {
   dirtyRef.current = dirtyCount;
   const savingRef = useRef(false);
   const pendingCheck = useRef(false);
+  /** checkRemote calls: issued (sequence), newest one whose response was used, in flight. */
+  const checkSeq = useRef(0);
+  const checkSeen = useRef(0);
+  const checksInFlight = useRef(0);
   /** Bumped whenever the loaded document is replaced or a save starts: a background GET that
    *  started under an older generation must not overwrite what came after it. */
   const genRef = useRef(0);
@@ -441,6 +450,8 @@ export default function AclPage({ params }) {
     const cur0 = docRef.current;
     if (!cur0) return; // the initial load is still in flight and will see the change
     const gen = genRef.current;
+    const n = ++checkSeq.current;
+    checksInFlight.current += 1;
     try {
       const { data } = await api.get(path);
       if (savingRef.current) {
@@ -448,6 +459,8 @@ export default function AclPage({ params }) {
         return;
       }
       if (gen !== genRef.current) return; // superseded while in flight
+      if (n < checkSeen.current) return; // a newer check already landed
+      checkSeen.current = n;
       const cur = docRef.current;
       if (cur && data.etag === cur.etag) return;
       // A 412 dialog that is open should offer the newest version, not the one it fetched.
@@ -459,6 +472,8 @@ export default function AclPage({ params }) {
       }
     } catch (e) {
       console.warn('acl: background refetch failed', e);
+    } finally {
+      checksInFlight.current -= 1;
     }
   }, [path, adopt]);
 
@@ -546,7 +561,9 @@ export default function AclPage({ params }) {
   const copyHere = (a) => {
     const key = newKey();
     const r = /** @type {DraftRule} */ ({
-      key, target: a.userid >= 0 ? 'user' : 'group', apply_here: a.apply_here, apply_subs: a.apply_subs,
+      // The parent's rule reaches here through apply_subs (its apply_here is about the parent):
+      // here + subs gives the copy the same effect on this channel and below.
+      key, target: a.userid >= 0 ? 'user' : 'group', apply_here: true, apply_subs: true,
       userid: a.userid, group: a.group, allow: a.allow, deny: a.deny,
     });
     edit((d) => ({ ...d, rules: [...d.rules, r] }));
@@ -652,6 +669,9 @@ export default function AclPage({ params }) {
       setConflict(null);
       toast('Permissions saved', { kind: 'success' });
     } catch (e) {
+      // This save bumped the generation, so a background check in flight is a no-op when it
+      // lands, yet nothing replaced the document: redo it once the save has ended.
+      if (checksInFlight.current > 0) pendingCheck.current = true;
       const err = /** @type {any} */ (e);
       if (err && err.code === 'stale') {
         let current = null;
@@ -828,6 +848,10 @@ export default function AclPage({ params }) {
     ? html`<${AclRuleEditor} key=${ownSel.key} rule=${ownSel} sid=${sid} isRoot=${isRoot} userNames=${userNames}
         groupSuggestions=${groupSuggestions} UserPicker=${UserPicker} isPassword=${pwFlags[ownIdx]}
         passwordHref=${`/s/${sid}/channel/${cid}`} error=${errors[ownSel.key] || null}
+        onNavigate=${desktop ? undefined : (/** @type {string} */ href) => {
+          sheetHref.current = href;
+          setSheet(false);
+        }}
         onChange=${(r) => setRule(ownSel.key, /** @type {DraftRule} */ (r))} actions=${desktop ? null : ruleActions} />`
     : inhSel
       ? html`<${AclRuleEditor} key=${'i' + (sel && sel.type === 'inh' ? sel.idx : '')} rule=${inhSel} sid=${sid} isRoot=${isRoot}
@@ -944,6 +968,11 @@ export default function AclPage({ params }) {
   const phoneSheet = !desktop && sheet && ((tab === 'rules' && ruleEditor) || (tab === 'groups' && groupEditor))
     ? html`<${Sheet} open size="full" title=${tab === 'rules' ? editorTitle : `Group ${curGroup}`}
         onClose=${() => setSheet(false)}
+        onAfterClose=${() => {
+          const h = sheetHref.current;
+          sheetHref.current = null;
+          if (h) navigate(h);
+        }}
         footer=${html`<div class="acl-sheet-foot">
           <span class="small muted">${dirtyCount ? `${count(dirtyCount, 'unsaved change')}` : 'No unsaved changes'}</span>
           <${Button} variant="primary" onClick=${() => setSheet(false)}>Done</${Button}>

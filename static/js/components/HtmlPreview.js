@@ -13,8 +13,14 @@
  * - srcdoc carries <meta http-equiv="Content-Security-Policy"
  *   content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">,
  *   so remote images, fonts, CSS and frames are blocked; data: images work.
- * - Link clicks are intercepted and opened in a new tab with noopener,noreferrer
- *   (http, https and mumble URLs only), so the frame itself never navigates.
+ * - Link clicks (<a>, <area> and SVG <a href | xlink:href>) are intercepted and opened
+ *   in a new tab with noopener,noreferrer (absolute http, https and mumble URLs only;
+ *   relative ones would resolve into this panel and are ignored), so the frame itself
+ *   never navigates.
+ * - <meta> elements are removed from the content before it goes into srcdoc: a
+ *   <meta http-equiv="refresh"> would navigate the frame (the sandbox and CSP allow a
+ *   frame to navigate itself). The stripped markup is re-parsed in the same context to
+ *   check no <meta> reappears; if one does, the content is shown as text.
  *
  * Theming: srcdoc documents inherit the app's CSP (style-src 'self'), which
  * blocks inline <style> and style="" there. So theme CSS and the content's own
@@ -26,14 +32,39 @@ import { html, useEffect, useMemo, useRef, useState } from '../../vendor/preact-
 
 export const PREVIEW_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'";
 
+const SRCDOC_HEAD =
+  '<!DOCTYPE html><html><head><meta charset="utf-8">' +
+  `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">` +
+  '<meta name="referrer" content="no-referrer">' +
+  '</head><body>';
+const HEAD_METAS = 3;
+
+/** @param {string} s */
+const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * Remove every <meta> from user content, parsed exactly where srcdoc puts it (DOMParser
+ * documents run no script and load nothing). Serialising and re-parsing can differ, so the
+ * result is checked again; content that keeps producing a <meta> is returned escaped.
+ * @param {string} body
+ */
+export function stripMeta(body) {
+  if (!/<meta/i.test(body)) return body;
+  const parser = new DOMParser();
+  let s = body;
+  for (let i = 0; i < 3; i++) {
+    const doc = parser.parseFromString(SRCDOC_HEAD + s + '</body></html>', 'text/html');
+    const metas = Array.from(doc.querySelectorAll('meta')).slice(HEAD_METAS);
+    if (!metas.length) return s;
+    metas.forEach((m) => m.remove());
+    s = doc.body.innerHTML;
+  }
+  return escapeHtml(body);
+}
+
 /** @param {string} body */
 export function buildSrcdoc(body) {
-  return (
-    '<!DOCTYPE html><html><head><meta charset="utf-8">' +
-    `<meta http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}">` +
-    '<meta name="referrer" content="no-referrer">' +
-    `</head><body>${body}</body></html>`
-  );
+  return `${SRCDOC_HEAD}${stripMeta(body)}</body></html>`;
 }
 
 function themeCss() {
@@ -94,12 +125,15 @@ export function HtmlPreview({ html: content = '', maxHeight = 320, minHeight = 2
     /** @param {MouseEvent} e */
     const onClick = (e) => {
       const t = /** @type {any} */ (e.target);
-      const a = t && t.closest ? t.closest('a[href]') : null;
+      // `a` also matches SVG <a>, whose href (plain or xlink:) is an SVGAnimatedString.
+      const a = t && t.closest ? t.closest('a, area') : null;
       if (!a) return;
       e.preventDefault();
+      const href = a.href && typeof a.href === 'object' ? a.href.baseVal : a.getAttribute('href');
+      if (!href) return;
       let url;
       try {
-        url = new URL(a.getAttribute('href'), window.location.href);
+        url = new URL(href); // absolute only: a relative URL would point into this panel
       } catch (_) {
         return;
       }
