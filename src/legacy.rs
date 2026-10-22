@@ -72,6 +72,7 @@ pub async fn listen(State(state): State<AppState>, who: Principal, Path(sid): Pa
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(64);
     let mirror = state.mirror.clone();
     let mut sub = mirror.subscribe();
+    let state = state.clone();
     tokio::spawn(async move {
         let send_tree = |tx: mpsc::Sender<Result<Event, Infallible>>| {
             let mirror = mirror.clone();
@@ -85,8 +86,25 @@ pub async fn listen(State(state): State<AppState>, who: Principal, Path(sid): Pa
         if !send_tree(tx.clone()).await {
             return;
         }
+        // A quiet server would otherwise never notice a gone client or a
+        // revoked credential.
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(15));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.tick().await;
         loop {
-            match sub.recv().await {
+            let recv = tokio::select! {
+                r = sub.recv() => r,
+                _ = tick.tick() => {
+                    if !crate::auth::still_valid(&state, &who).await {
+                        return;
+                    }
+                    if tx.send(Ok(Event::default().comment("ka"))).await.is_err() {
+                        return;
+                    }
+                    continue;
+                }
+            };
+            match recv {
                 Ok(ev) => {
                     let relevant = match ev {
                         StreamEvent::Daemon { .. } | StreamEvent::Invalidate { .. } => false,

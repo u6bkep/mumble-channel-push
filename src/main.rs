@@ -57,9 +57,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
-    match (&config.admin_group, &config.required_group) {
-        (Some(a), _) => tracing::info!("admin group '{a}'"),
-        (None, _) => tracing::warn!("CVP_ADMIN_GROUP unset: no OIDC user will be an admin"),
+    match &config.admin_group {
+        Some(a) => tracing::info!("admin group '{a}'"),
+        None => tracing::warn!("CVP_ADMIN_GROUP unset: no OIDC user will be an admin"),
+    }
+    match &config.required_group {
+        Some(g) => tracing::info!("viewer access requires group '{g}'"),
+        None => tracing::warn!("CVP_REQUIRED_GROUP unset: every account at the identity provider can sign in as a viewer"),
     }
 
     let mut ice_cfg = ClientConfig::new(config.ice_host.clone(), config.ice_port);

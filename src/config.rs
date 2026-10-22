@@ -31,7 +31,10 @@ pub struct AppConfig {
     pub mumble_public_host: Option<String>,
 
     pub db_path: String,
+    /// Sliding session lifetime.
     pub session_ttl: Duration,
+    /// Absolute maximum session age regardless of activity.
+    pub session_max_age: Duration,
 
     /// Authentik groups: members of `admin_group` are admins; members of
     /// `required_group` (if set) may sign in as viewers; others are refused.
@@ -54,6 +57,9 @@ impl AppConfig {
         let session_days: u64 = env_or("CVP_SESSION_DAYS", "90")
             .parse()
             .map_err(|_| "CVP_SESSION_DAYS must be an integer".to_string())?;
+        let session_max_days: u64 = env_or("CVP_SESSION_MAX_DAYS", "365")
+            .parse()
+            .map_err(|_| "CVP_SESSION_MAX_DAYS must be an integer".to_string())?;
         Ok(Self {
             ice_host: env_or("MUMBLE_ICE_HOST", "localhost"),
             ice_port: env_or("MUMBLE_ICE_PORT", "6502")
@@ -73,6 +79,7 @@ impl AppConfig {
             mumble_public_host: env_opt("CVP_MUMBLE_PUBLIC_HOST"),
             db_path: env_or("CVP_DB_PATH", "data/mumble-admin.sqlite"),
             session_ttl: Duration::from_secs(session_days * 86_400),
+            session_max_age: Duration::from_secs(session_max_days.max(session_days) * 86_400),
             admin_group: env_opt("CVP_ADMIN_GROUP"),
             required_group: env_opt("CVP_REQUIRED_GROUP"),
             dev_insecure_admin,

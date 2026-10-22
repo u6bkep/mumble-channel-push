@@ -75,7 +75,9 @@ pub async fn create(
 }
 
 pub async fn authenticate(state: &AppState, token: &str) -> Result<Principal, ApiError> {
-    let rest = &token[SECRET_PREFIX.len()..];
+    let Some(rest) = token.strip_prefix(SECRET_PREFIX) else {
+        return Err(ApiError::unauthenticated("malformed API key"));
+    };
     let Some((id, _)) = rest.split_once('_') else {
         return Err(ApiError::unauthenticated("malformed API key"));
     };
@@ -102,10 +104,10 @@ pub async fn authenticate(state: &AppState, token: &str) -> Result<Principal, Ap
                 "UPDATE api_keys SET last_used_at = ?1 WHERE id = ?2",
                 params![t, id],
             )?;
-            Ok(Some((id, name, level, servers)))
+            Ok(Some((id, name, level, servers, expires)))
         })
         .await?;
-    let Some((id, name, level, servers)) = row else {
+    let Some((id, name, level, servers, _expires)) = row else {
         return Err(ApiError::unauthenticated("invalid API key"));
     };
     Ok(Principal {
@@ -114,6 +116,31 @@ pub async fn authenticate(state: &AppState, token: &str) -> Result<Principal, Ap
         role: Role::parse(&level).unwrap_or(Role::Viewer),
         scope: Scope::from_db(&servers),
     })
+}
+
+/// Expiry of a key, if any. `Err` if the key does not exist or is revoked.
+pub async fn expires_at(state: &AppState, id: &str) -> Result<Option<i64>, ApiError> {
+    let id = id.to_owned();
+    let row = state
+        .db
+        .call(move |c| {
+            c.query_row(
+                "SELECT expires_at FROM api_keys WHERE id = ?1 AND revoked_at IS NULL",
+                params![id],
+                |r| r.get::<_, Option<i64>>(0),
+            )
+            .optional()
+        })
+        .await?;
+    row.ok_or_else(|| ApiError::unauthenticated("invalid API key"))
+}
+
+/// True if the key still exists, is not revoked and has not expired.
+pub async fn is_live(state: &AppState, id: &str) -> bool {
+    match expires_at(state, id).await {
+        Ok(exp) => exp.map(|e| e >= now()).unwrap_or(true),
+        Err(_) => false,
+    }
 }
 
 pub async fn list(state: &AppState) -> Result<Vec<ApiKeyRow>, ApiError> {
@@ -156,8 +183,8 @@ pub async fn revoke(state: &AppState, id: &str) -> Result<bool, ApiError> {
             )?;
             // Kiosk sessions minted from this key die with it.
             c.execute(
-                "DELETE FROM sessions WHERE sub = ?1",
-                params![super::kiosk::kiosk_sub(&id)],
+                "DELETE FROM sessions WHERE sub = ?1 OR sub LIKE ?2",
+                params![super::kiosk::kiosk_sub(&id), format!("{}:%", super::kiosk::kiosk_sub(&id))],
             )?;
             Ok(n > 0)
         })

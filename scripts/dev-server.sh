@@ -9,7 +9,7 @@ PORT="${1:-5055}"
 cd "$(dirname "$0")/.."
 cargo build -q
 export MUMBLE_ICE_HOST=127.0.0.1 MUMBLE_ICE_PORT=16502 MUMBLE_ICE_SECRET=writesecret
-export CVP_ICE_HOST=172.17.0.1 CVP_HTTP_PORT="$PORT" CVP_DEV_INSECURE_ADMIN=1
+export CVP_ICE_HOST=172.17.0.1 CVP_HTTP_HOST=127.0.0.1 CVP_HTTP_PORT="$PORT" CVP_DEV_INSECURE_ADMIN=1
 export CVP_DB_PATH="${CVP_DB_PATH:-/tmp/mumble-admin-dev-$PORT.sqlite}"
 export CVP_STATIC_DIR="${CVP_STATIC_DIR:-static}" CVP_PUBLIC_URL="http://localhost:$PORT"
 export MUMBLE_LOG_LEVEL="${MUMBLE_LOG_LEVEL:-info,mumble_admin=debug}"

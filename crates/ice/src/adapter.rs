@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, RwLock};
+use std::time::Duration;
 
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -17,9 +18,17 @@ use crate::connection::read_message;
 use crate::encoding::{InputStream, OutputStream, ProxyData};
 use crate::error::IceError;
 use crate::protocol::{
-    encode_reply, Header, Identity, OpMode, ReplyStatus, RequestHeader, DEFAULT_MAX_MESSAGE_SIZE,
+    encode_reply, Header, Identity, OpMode, ReplyStatus, RequestHeader,
     MSG_CLOSE_CONNECTION, MSG_REQUEST, MSG_VALIDATE_CONNECTION,
 };
+
+/// Inbound connections idle longer than this are closed.
+pub const INBOUND_IDLE_TIMEOUT: Duration = Duration::from_secs(120);
+/// Concurrent inbound connections accepted at once; the rest wait.
+pub const MAX_INBOUND_CONNECTIONS: usize = 64;
+/// Default message limit for inbound (callback) traffic. Murmur's own
+/// `Ice.MessageSizeMax` is 1 MiB, so nothing legitimate is larger.
+pub const DEFAULT_INBOUND_MESSAGE_SIZE: usize = 1024 * 1024;
 
 /// Per-request information handed to a servant.
 #[derive(Debug, Clone)]
@@ -72,7 +81,7 @@ impl ObjectAdapter {
     /// Bind and start accepting. `bind_addr` is e.g. `"0.0.0.0:0"` for an
     /// ephemeral port.
     pub async fn bind(bind_addr: &str) -> Result<Self, IceError> {
-        Self::bind_with(bind_addr, DEFAULT_MAX_MESSAGE_SIZE).await
+        Self::bind_with(bind_addr, DEFAULT_INBOUND_MESSAGE_SIZE).await
     }
 
     pub async fn bind_with(bind_addr: &str, max_message_size: usize) -> Result<Self, IceError> {
@@ -80,12 +89,18 @@ impl ObjectAdapter {
         let local_addr = listener.local_addr()?;
         let servants: Servants = Arc::new(RwLock::new(HashMap::new()));
         let s2 = servants.clone();
+        let limit = Arc::new(tokio::sync::Semaphore::new(MAX_INBOUND_CONNECTIONS));
         let accept_task = tokio::spawn(async move {
             loop {
+                let permit = match limit.clone().acquire_owned().await {
+                    Ok(p) => p,
+                    Err(_) => return,
+                };
                 match listener.accept().await {
                     Ok((stream, peer)) => {
                         let servants = s2.clone();
                         tokio::spawn(async move {
+                            let _permit = permit;
                             if let Err(e) =
                                 serve_connection(stream, peer, servants, max_message_size).await
                             {
@@ -147,11 +162,19 @@ async fn serve_connection(
         .write_all(&Header::control(MSG_VALIDATE_CONNECTION))
         .await?;
     loop {
-        let (hdr, body) = read_message(&mut stream, max_message_size).await?;
+        let (hdr, body) = tokio::time::timeout(
+            INBOUND_IDLE_TIMEOUT,
+            read_message(&mut stream, max_message_size),
+        )
+        .await
+        .map_err(|_| IceError::Timeout)??;
         match hdr.message_type {
             MSG_REQUEST => {
-                if let Some(reply) = handle_request(&body, peer, &servants) {
-                    stream.write_all(&reply).await?;
+                match handle_request(&body, peer, &servants) {
+                    Ok(Some(reply)) => stream.write_all(&reply).await?,
+                    Ok(None) => {}
+                    // Protocol violation: drop the connection like Ice does.
+                    Err(e) => return Err(e),
                 }
             }
             MSG_CLOSE_CONNECTION => {
@@ -168,13 +191,14 @@ async fn serve_connection(
 }
 
 /// Dispatch one request. Returns the reply frame, or `None` for oneway.
-fn handle_request(body: &[u8], peer: SocketAddr, servants: &Servants) -> Option<Vec<u8>> {
+/// A malformed request header is an error (the connection is closed).
+fn handle_request(body: &[u8], peer: SocketAddr, servants: &Servants) -> Result<Option<Vec<u8>>, IceError> {
     let mut input = InputStream::new(body);
     let hdr = match RequestHeader::read(&mut input) {
         Ok(h) => h,
         Err(e) => {
             tracing::warn!(%peer, "malformed request: {e}");
-            return None;
+            return Err(e);
         }
     };
     let oneway = hdr.request_id == 0;
@@ -232,10 +256,10 @@ fn handle_request(body: &[u8], peer: SocketAddr, servants: &Servants) -> Option<
         if let Err(e) = &result {
             tracing::debug!(%peer, op = %hdr.operation, "oneway request failed: {:?}", e.status);
         }
-        return None;
+        return Ok(None);
     }
 
-    Some(match result {
+    Ok(Some(match result {
         Ok(out) => {
             let mut o = OutputStream::new();
             let h = o.start_encaps();
@@ -244,7 +268,7 @@ fn handle_request(body: &[u8], peer: SocketAddr, servants: &Servants) -> Option<
             encode_reply(hdr.request_id, ReplyStatus::Ok, o.as_slice())
         }
         Err(rb) => encode_reply(hdr.request_id, rb.status, &rb.body),
-    })
+    }))
 }
 
 fn dispatch_builtin_or_servant(

@@ -272,11 +272,21 @@ fn csrf_check(state: &AppState, parts: &Parts) -> Result<(), ApiError> {
         return Err(ApiError::csrf("missing X-Requested-With: mpa"));
     }
     if let Some(origin) = parts.headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-        if origin != "null" && !origin.eq_ignore_ascii_case(&state.config.public_url) {
+        if !origin.eq_ignore_ascii_case(&state.config.public_url) {
             return Err(ApiError::csrf("origin mismatch"));
         }
     }
     Ok(())
+}
+
+/// Re-check that a principal's credential is still valid. Used by
+/// long-lived streams, which otherwise outlive logout or revocation.
+pub async fn still_valid(state: &AppState, p: &Principal) -> bool {
+    match &p.kind {
+        PrincipalKind::Session { id, .. } => sessions::is_live(state, id).await,
+        PrincipalKind::ApiKey { id } => keys::is_live(state, id).await,
+        PrincipalKind::Jwt { .. } | PrincipalKind::Dev => true,
+    }
 }
 
 /// Axum extractor: authenticated principal, or 401.

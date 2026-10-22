@@ -95,7 +95,7 @@ async fn refresh_user(state: &AppState, sid: i32, server: &Server, session: i32)
     let u = server.get_state(session).await?;
     let rev = state
         .mirror
-        .upsert_user(sid, u.clone(), "state")
+        .refresh_user(sid, u.clone())
         .or_else(|| state.mirror.rev(sid))
         .unwrap_or(0);
     Ok((rev, u))

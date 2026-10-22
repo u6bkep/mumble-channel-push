@@ -48,6 +48,7 @@ pub async fn stream(
     let (tx, rx) = mpsc::channel::<Result<Event, Infallible>>(256);
     let mut sub = state.mirror.subscribe();
     let mirror = state.mirror.clone();
+    let state = state.clone();
 
     tokio::spawn(async move {
         let send = |ev: Event| {
@@ -90,6 +91,10 @@ pub async fn stream(
             let recv = tokio::select! {
                 r = sub.recv() => r,
                 _ = ka.tick() => {
+                    // Logout or revocation must end an open stream too.
+                    if !crate::auth::still_valid(&state, &who).await {
+                        return;
+                    }
                     if !send(Event::default().event("ka").data("{}")).await {
                         return;
                     }
@@ -99,7 +104,26 @@ pub async fn stream(
             let ev = match recv {
                 Ok(ev) => ev,
                 Err(RecvError::Lagged(_)) => {
-                    // Re-snapshot everything we can see.
+                    // Events were dropped, possibly including daemon state and
+                    // server removals: resend hello (the client prunes servers
+                    // absent from it) and every snapshot.
+                    let sids: Vec<i32> = mirror
+                        .server_ids(&who.scope, false)
+                        .into_iter()
+                        .filter(|s| in_subscription(*s))
+                        .collect();
+                    let hello = json!({
+                        "protocol": 1,
+                        "role": who.role.as_str(),
+                        "servers": sids,
+                        "daemon": {
+                            "ice_connected": mirror.is_connected(),
+                            "version": mirror.version().map(|v| v.to_string()),
+                        },
+                    });
+                    if !send(sse("hello", hello)).await {
+                        return;
+                    }
                     for sid in mirror.server_ids(&who.scope, false) {
                         if !in_subscription(sid) {
                             continue;

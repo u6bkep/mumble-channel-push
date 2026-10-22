@@ -11,7 +11,6 @@ use serde_json::{json, Value};
 
 use super::{ApiError, ApiResult};
 use crate::auth::Principal;
-use crate::mirror;
 use crate::AppState;
 
 pub async fn daemon(State(state): State<AppState>, _who: Principal) -> Json<Value> {
@@ -133,7 +132,7 @@ pub async fn create(
         }
     }
     let running = body.start && start_error.is_none();
-    mirror::resync(&state.mirror, &state.client, sid, running).await?;
+    state.mirror.request_resync(sid, running).await?;
     let summary = state.mirror.summary_json(sid).unwrap_or(Value::Null);
     let mut out = json!({ "server": summary, "superuser_password": password });
     if let Some(e) = start_error {
@@ -194,7 +193,7 @@ pub async fn start(
         server.set_conf("boot", "").await?; // default is true
     }
     state.audit.record(&who, "server.start", Some(sid), "");
-    mirror::resync(&state.mirror, &state.client, sid, true).await?;
+    state.mirror.request_resync(sid, true).await?;
     Ok(Json(state.mirror.summary_json(sid).unwrap_or(Value::Null)))
 }
 
@@ -250,7 +249,7 @@ pub async fn restart(
     }
     server.start().await?;
     state.audit.record(&who, "server.restart", Some(sid), "");
-    mirror::resync(&state.mirror, &state.client, sid, true).await?;
+    state.mirror.request_resync(sid, true).await?;
     Ok(Json(state.mirror.summary_json(sid).unwrap_or(Value::Null)))
 }
 

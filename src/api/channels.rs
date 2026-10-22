@@ -471,7 +471,9 @@ pub async fn delete_channel(
     // Users first, so no user points at a removed channel.
     if let Ok(users) = server.get_users().await {
         for u in users.into_values() {
-            state.mirror.upsert_user(sid, u, "state");
+            // Update-only: a user who disconnected meanwhile must not be
+            // resurrected by this stale read.
+            state.mirror.refresh_user(sid, u);
         }
     }
     for id in subtree.iter().rev() {

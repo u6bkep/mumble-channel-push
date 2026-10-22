@@ -34,9 +34,23 @@ pub async fn create(
     user_agent: &str,
     ip: &str,
 ) -> Result<String, ApiError> {
+    create_with_ttl(state, sub, name, role, scope, user_agent, ip, state.config.session_ttl).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn create_with_ttl(
+    state: &AppState,
+    sub: &str,
+    name: &str,
+    role: Role,
+    scope: &Scope,
+    user_agent: &str,
+    ip: &str,
+    ttl: std::time::Duration,
+) -> Result<String, ApiError> {
     let cookie = format!("s_{}", random_urlsafe(32));
     let id = sha256_hex(&cookie);
-    let ttl = state.config.session_ttl.as_secs() as i64;
+    let ttl = ttl.as_secs() as i64;
     let (sub, name, role, scope, ua, ip) = (
         sub.to_owned(),
         name.to_owned(),
@@ -65,29 +79,33 @@ pub async fn create(
 pub async fn authenticate(state: &AppState, cookie: &str, parts: &Parts) -> Result<Principal, ApiError> {
     let id = sha256_hex(cookie);
     let ttl = state.config.session_ttl.as_secs() as i64;
+    let max_age = state.config.session_max_age.as_secs() as i64;
     let ip = client_ip(parts);
     let row = state
         .db
         .call(move |c| {
             let t = now();
-            let row: Option<(String, String, String, String, i64, i64)> = c
+            let row: Option<(String, String, String, String, i64, i64, i64)> = c
                 .query_row(
-                    "SELECT id, sub, name, role, servers, last_seen_at, expires_at FROM sessions WHERE id = ?1",
+                    "SELECT id, sub, name, role, servers, last_seen_at, expires_at, created_at FROM sessions WHERE id = ?1",
                     params![id],
-                    |r| Ok((r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
+                    |r| Ok((r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
                 )
                 .optional()?;
-            let Some((sub, name, role, servers, last_seen, expires)) = row else {
+            let Some((sub, name, role, servers, last_seen, expires, created)) = row else {
                 return Ok(None);
             };
-            if expires < t {
+            // Sliding expiry, bounded by an absolute maximum age so a
+            // revoked group membership cannot persist forever.
+            if expires < t || t - created > max_age {
                 c.execute("DELETE FROM sessions WHERE id = ?1", params![id])?;
                 return Ok(None);
             }
             if t - last_seen > TOUCH_INTERVAL {
+                let new_exp = (t + ttl).min(created + max_age);
                 c.execute(
                     "UPDATE sessions SET last_seen_at = ?1, expires_at = ?2, ip = ?3 WHERE id = ?4",
-                    params![t, t + ttl, ip, id],
+                    params![t, new_exp, ip, id],
                 )?;
             }
             Ok(Some((id, sub, name, role, servers)))
@@ -158,6 +176,25 @@ pub async fn revoke_others(state: &AppState, sub: &str, keep: &str) -> Result<us
             Ok(n)
         })
         .await?)
+}
+
+/// True if the session row still exists and is unexpired (used to re-check
+/// long-lived streams).
+pub async fn is_live(state: &AppState, id: &str) -> bool {
+    let id = id.to_owned();
+    state
+        .db
+        .call(move |c| {
+            c.query_row(
+                "SELECT 1 FROM sessions WHERE id = ?1 AND expires_at >= ?2",
+                params![id, now()],
+                |_| Ok(()),
+            )
+            .optional()
+        })
+        .await
+        .map(|r| r.is_some())
+        .unwrap_or(false)
 }
 
 /// Delete by cookie value (logout).

@@ -402,7 +402,8 @@ impl<'a> InputStream<'a> {
         mut f: impl FnMut(&mut Self) -> Result<T>,
     ) -> Result<Vec<T>> {
         let n = self.read_size_checked(min_bytes_per_item)?;
-        let mut v = Vec::with_capacity(n);
+        // Never trust a peer's count for pre-allocation.
+        let mut v = Vec::with_capacity(n.min(PREALLOC_CAP));
         for _ in 0..n {
             v.push(f(self)?);
         }
@@ -424,7 +425,7 @@ impl<'a> InputStream<'a> {
         mut fv: impl FnMut(&mut Self) -> Result<V>,
     ) -> Result<Vec<(K, V)>> {
         let n = self.read_size_checked(min_bytes_per_item)?;
-        let mut v = Vec::with_capacity(n);
+        let mut v = Vec::with_capacity(n.min(PREALLOC_CAP));
         for _ in 0..n {
             let k = fk(self)?;
             let val = fv(self)?;
@@ -525,7 +526,7 @@ impl<'a> InputStream<'a> {
             (p, e)
         };
         let n = self.read_size_checked(2)?;
-        let mut endpoints = Vec::with_capacity(n);
+        let mut endpoints = Vec::with_capacity(n.min(PREALLOC_CAP));
         for _ in 0..n {
             endpoints.push(self.read_endpoint()?);
         }
@@ -789,6 +790,9 @@ impl<'a> InputStream<'a> {
 // ---------------------------------------------------------------------------
 // Shared types
 // ---------------------------------------------------------------------------
+
+/// Upper bound on speculative pre-allocation from a peer-supplied count.
+const PREALLOC_CAP: usize = 1024;
 
 pub const FLAG_HAS_TYPE_ID_STRING: u8 = 1;
 pub const FLAG_HAS_TYPE_ID_INDEX: u8 = 2;

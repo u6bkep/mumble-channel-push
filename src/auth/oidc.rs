@@ -69,7 +69,11 @@ pub struct Oidc {
     pub cfg: OidcConfig,
     meta: ProviderMeta,
     jwks: RwLock<JwkSet>,
+    /// Last JWKS refresh, to throttle refreshes triggered by unknown `kid`s.
+    jwks_refreshed: std::sync::Mutex<Option<std::time::Instant>>,
 }
+
+const JWKS_REFRESH_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl Oidc {
     pub async fn discover(cfg: OidcConfig) -> Result<Arc<Self>, String> {
@@ -91,6 +95,7 @@ impl Oidc {
             cfg,
             meta,
             jwks: RwLock::new(JwkSet { keys: Vec::new() }),
+            jwks_refreshed: std::sync::Mutex::new(None),
         };
         oidc.refresh_jwks().await?;
         Ok(Arc::new(oidc))
@@ -108,6 +113,7 @@ impl Oidc {
             .await
             .map_err(|e| format!("JWKS parse: {e}"))?;
         *self.jwks.write().await = set;
+        *self.jwks_refreshed.lock().unwrap() = Some(std::time::Instant::now());
         Ok(())
     }
 
@@ -115,19 +121,37 @@ impl Oidc {
         if let Some(k) = self.jwks.read().await.find(kid) {
             return DecodingKey::from_jwk(k).ok();
         }
+        // Unknown kid: refresh at most once a minute, so unauthenticated
+        // callers cannot drive requests at the provider.
+        let allowed = {
+            let last = self.jwks_refreshed.lock().unwrap();
+            last.map(|t| t.elapsed() >= JWKS_REFRESH_MIN_INTERVAL).unwrap_or(true)
+        };
+        if !allowed {
+            return None;
+        }
         self.refresh_jwks().await.ok()?;
         let set = self.jwks.read().await;
         DecodingKey::from_jwk(set.find(kid)?).ok()
     }
 
-    /// Validate an RS256 JWT (ID token or access token).
+    /// Validate an RS256 ID token from the login flow (`aud` = client id).
     pub async fn validate(&self, token: &str) -> Result<Claims, ()> {
+        self.validate_with_audience(token, &self.cfg.client_id).await
+    }
+
+    /// Validate a bearer access token (`aud` = configured audience).
+    pub async fn validate_bearer(&self, token: &str) -> Result<Claims, ()> {
+        self.validate_with_audience(token, &self.cfg.audience).await
+    }
+
+    async fn validate_with_audience(&self, token: &str, audience: &str) -> Result<Claims, ()> {
         let header = decode_header(token).map_err(|_| ())?;
         let kid = header.kid.ok_or(())?;
         let key = self.key_for(&kid).await.ok_or(())?;
         let mut v = Validation::new(Algorithm::RS256);
         v.set_issuer(&[&self.cfg.issuer]);
-        v.set_audience(&[&self.cfg.audience]);
+        v.set_audience(&[audience]);
         decode::<Claims>(token, &key, &v)
             .map(|d| d.claims)
             .map_err(|e| tracing::debug!("jwt rejected: {e}"))
@@ -191,7 +215,7 @@ pub async fn authenticate_jwt(state: &AppState, token: &str) -> Result<Principal
         return Err(ApiError::unauthenticated("OIDC not configured"));
     };
     let claims = oidc
-        .validate(token)
+        .validate_bearer(token)
         .await
         .map_err(|_| ApiError::unauthenticated("invalid token"))?;
     let role = role_for_groups(&state.config, &claims.groups)

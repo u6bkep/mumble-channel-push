@@ -9,6 +9,8 @@ use std::sync::{Arc, RwLock};
 use md5::{Digest, Md5};
 use mumble_ice::{Channel, ClientEvent, MumbleClient, MumbleError, ServerEvent, User, Version};
 use serde_json::{json, Value};
+use std::time::Duration;
+
 use tokio::sync::{broadcast, mpsc};
 
 use crate::auth::Scope;
@@ -104,6 +106,8 @@ pub struct Mirror {
     tx: broadcast::Sender<StreamEvent>,
     /// Host for `mumble://` links.
     public_host: Option<String>,
+    /// Handle to the feed task for serialized resyncs (set by `run_feed`).
+    resync_tx: std::sync::Mutex<Option<mpsc::UnboundedSender<(i32, bool, ResyncReply)>>>,
 }
 
 impl Mirror {
@@ -113,6 +117,7 @@ impl Mirror {
             inner: RwLock::new(Inner::default()),
             tx,
             public_host,
+            resync_tx: std::sync::Mutex::new(None),
         })
     }
 
@@ -372,7 +377,14 @@ impl Mirror {
                         .unwrap_or(t - u.onlinesecs as i64);
                     st.connected_at.insert(u.session, at);
                 }
-                let same_run = prev.running && st.running && prev.started_at == st.started_at;
+                // started_at is now() - uptime, sampled at different moments:
+                // allow a little jitter before treating it as a new run.
+                let same_run = prev.running
+                    && st.running
+                    && match (prev.started_at, st.started_at) {
+                        (Some(a), Some(b)) => (a - b).abs() <= 2,
+                        _ => false,
+                    };
                 if same_run {
                     st.restart_keys = prev.restart_keys;
                     st.overrides_at_start = prev.overrides_at_start;
@@ -389,9 +401,20 @@ impl Mirror {
                 }
             }
             g.servers.insert(sid, st);
+            self.emit(StreamEvent::Server { sid });
+            self.emit(StreamEvent::Snapshot { sid });
         }
-        self.emit(StreamEvent::Server { sid });
-        self.emit(StreamEvent::Snapshot { sid });
+    }
+
+    /// Drop servers the daemon no longer knows about.
+    pub fn retain_servers(&self, keep: &BTreeSet<i32>) {
+        let gone: Vec<i32> = {
+            let g = self.inner.read().unwrap();
+            g.servers.keys().filter(|k| !keep.contains(k)).copied().collect()
+        };
+        for sid in gone {
+            self.remove_server(sid);
+        }
     }
 
     pub fn mark_stopped(&self, sid: i32) {
@@ -408,9 +431,9 @@ impl Mirror {
             s.connected_at.clear();
             s.restart_keys.clear();
             s.rev += 1;
+            self.emit(StreamEvent::Server { sid });
+            self.emit(StreamEvent::Snapshot { sid });
         }
-        self.emit(StreamEvent::Server { sid });
-        self.emit(StreamEvent::Snapshot { sid });
     }
 
     pub fn remove_server(&self, sid: i32) {
@@ -420,62 +443,71 @@ impl Mirror {
 
     /// Insert or replace a channel (callback or panel write). Returns the new
     /// rev, or `None` if nothing changed.
-    pub fn upsert_channel(&self, sid: i32, c: Channel) -> Option<u64> {
-        let (rev, changed) = {
-            let mut g = self.inner.write().unwrap();
-            let s = g.servers.get_mut(&sid)?;
-            let changed = s.channels.get(&c.id) != Some(&c);
-            if changed {
-                s.rev += 1;
-                s.channels.insert(c.id, c.clone());
-            }
-            (s.rev, changed)
-        };
+    // Events are emitted while the write lock is held so that revs reach
+    // the broadcast channel in the order they were assigned. `broadcast::
+    // Sender::send` never blocks.
+
+    pub fn upsert_channel(&self, sid: i32, mut c: Channel) -> Option<u64> {
+        let mut g = self.inner.write().unwrap();
+        let s = g.servers.get_mut(&sid)?;
+        if c.id == 0 && !s.conf.registername.is_empty() {
+            // Clients see registername as the root's name; murmur reports "Root".
+            c.name = s.conf.registername.clone();
+        }
+        let changed = s.channels.get(&c.id) != Some(&c);
         if changed {
+            s.rev += 1;
+            s.channels.insert(c.id, c.clone());
+            let rev = s.rev;
             self.emit(StreamEvent::Channel {
                 sid,
                 rev,
                 channel: Arc::new(c),
             });
         }
-        Some(rev)
+        Some(s.rev)
     }
 
     pub fn remove_channel(&self, sid: i32, id: i32) -> Option<u64> {
-        let (rev, changed) = {
-            let mut g = self.inner.write().unwrap();
-            let s = g.servers.get_mut(&sid)?;
-            let changed = s.channels.remove(&id).is_some();
-            if changed {
-                s.rev += 1;
-            }
-            (s.rev, changed)
-        };
-        if changed {
+        let mut g = self.inner.write().unwrap();
+        let s = g.servers.get_mut(&sid)?;
+        if s.channels.remove(&id).is_some() {
+            s.rev += 1;
+            let rev = s.rev;
             self.emit(StreamEvent::ChannelRemoved { sid, rev, id });
         }
-        Some(rev)
+        Some(s.rev)
     }
 
     pub fn upsert_user(&self, sid: i32, u: User, cause: &'static str) -> Option<u64> {
-        let (rev, changed) = {
-            let mut g = self.inner.write().unwrap();
-            let s = g.servers.get_mut(&sid)?;
-            let t = now();
-            s.connected_at
-                .entry(u.session)
-                .or_insert(t - u.onlinesecs as i64);
-            let changed = match s.users.get(&u.session) {
-                Some(prev) => !same_user_for_stream(prev, &u),
-                None => true,
-            };
-            s.users.insert(u.session, u.clone());
-            if changed {
-                s.rev += 1;
-            }
-            (s.rev, changed)
+        self.upsert_user_inner(sid, u, cause, false)
+    }
+
+    /// Like `upsert_user` but only replaces a user that is still present:
+    /// for refreshes from a fresh `getState`, so a user who disconnected
+    /// meanwhile is not resurrected.
+    pub fn refresh_user(&self, sid: i32, u: User) -> Option<u64> {
+        self.upsert_user_inner(sid, u, "state", true)
+    }
+
+    fn upsert_user_inner(&self, sid: i32, u: User, cause: &'static str, only_if_present: bool) -> Option<u64> {
+        let mut g = self.inner.write().unwrap();
+        let s = g.servers.get_mut(&sid)?;
+        if only_if_present && !s.users.contains_key(&u.session) {
+            return Some(s.rev);
+        }
+        let t = now();
+        s.connected_at
+            .entry(u.session)
+            .or_insert(t - u.onlinesecs as i64);
+        let changed = match s.users.get(&u.session) {
+            Some(prev) => !same_user_for_stream(prev, &u),
+            None => true,
         };
+        s.users.insert(u.session, u.clone());
         if changed {
+            s.rev += 1;
+            let rev = s.rev;
             self.emit(StreamEvent::User {
                 sid,
                 rev,
@@ -483,24 +515,19 @@ impl Mirror {
                 cause,
             });
         }
-        Some(rev)
+        Some(s.rev)
     }
 
     pub fn remove_user(&self, sid: i32, session: i32) -> Option<u64> {
-        let (rev, changed) = {
-            let mut g = self.inner.write().unwrap();
-            let s = g.servers.get_mut(&sid)?;
-            let changed = s.users.remove(&session).is_some();
-            s.connected_at.remove(&session);
-            if changed {
-                s.rev += 1;
-            }
-            (s.rev, changed)
-        };
-        if changed {
+        let mut g = self.inner.write().unwrap();
+        let s = g.servers.get_mut(&sid)?;
+        s.connected_at.remove(&session);
+        if s.users.remove(&session).is_some() {
+            s.rev += 1;
+            let rev = s.rev;
             self.emit(StreamEvent::UserRemoved { sid, rev, session });
         }
-        Some(rev)
+        Some(s.rev)
     }
 
     /// Record a per-server config change made through the panel: updates
@@ -703,6 +730,21 @@ pub fn live_user_json(u: &User, connected_at: Option<i64>, admin: bool) -> Value
 }
 
 fn legacy_node(cid: i32, s: &ServerState, by_parent: &BTreeMap<i32, Vec<&Channel>>, t: i64) -> Value {
+    let mut seen = std::collections::HashSet::new();
+    legacy_node_inner(cid, s, by_parent, t, &mut seen)
+}
+
+fn legacy_node_inner(
+    cid: i32,
+    s: &ServerState,
+    by_parent: &BTreeMap<i32, Vec<&Channel>>,
+    t: i64,
+    seen: &mut std::collections::HashSet<i32>,
+) -> Value {
+    // A forged or corrupt parent chain must not recurse forever.
+    if !seen.insert(cid) {
+        return json!({ "id": cid, "name": "", "channels": [], "users": [] });
+    }
     // The legacy viewer always received murmur's own name for the root.
     let name = if cid == 0 {
         "Root".to_owned()
@@ -746,7 +788,8 @@ fn legacy_node(cid: i32, s: &ServerState, by_parent: &BTreeMap<i32, Vec<&Channel
         .get(&cid)
         .into_iter()
         .flatten()
-        .map(|c| legacy_node(c.id, s, by_parent, t))
+        .filter(|c| c.id != cid)
+        .map(|c| legacy_node_inner(c.id, s, by_parent, t, seen))
         .collect();
     json!({ "id": cid, "name": name, "channels": channels, "users": users })
 }
@@ -755,8 +798,30 @@ fn legacy_node(cid: i32, s: &ServerState, by_parent: &BTreeMap<i32, Vec<&Channel
 // Feed: ClientEvent -> mirror
 // ---------------------------------------------------------------------------
 
+type ResyncReply = tokio::sync::oneshot::Sender<Result<(), MumbleError>>;
+
+impl Mirror {
+    /// Ask the feed task to resync `sid` and wait for it. Resyncs must run
+    /// on the feed task so that callback events queued behind them are
+    /// applied after the fresh snapshot, never overwritten by it.
+    pub async fn request_resync(&self, sid: i32, running: bool) -> Result<(), MumbleError> {
+        let tx = self.resync_tx.lock().unwrap().clone();
+        let Some(tx) = tx else {
+            return Err(MumbleError::Ice(ice::IceError::ConnectionClosed));
+        };
+        let (reply_tx, reply_rx) = tokio::sync::oneshot::channel();
+        if tx.send((sid, running, reply_tx)).is_err() {
+            return Err(MumbleError::Ice(ice::IceError::ConnectionClosed));
+        }
+        reply_rx
+            .await
+            .unwrap_or(Err(MumbleError::Ice(ice::IceError::ConnectionClosed)))
+    }
+}
+
 /// Fetch a server's full state from murmur and install it in the mirror.
-pub async fn resync(mirror: &Mirror, client: &MumbleClient, sid: i32, running: bool) -> Result<(), MumbleError> {
+/// Only the feed task may call this (see `request_resync`).
+async fn resync(mirror: &Mirror, client: &MumbleClient, sid: i32, running: bool) -> Result<(), MumbleError> {
     let Some(server) = client.server(sid) else {
         return Err(MumbleError::Ice(ice::IceError::ConnectionClosed));
     };
@@ -795,44 +860,81 @@ pub async fn resync_all(mirror: &Mirror, client: &MumbleClient) -> Result<(), Mu
     mirror.set_defaults(meta.get_default_conf().await?);
     let all = meta.get_all_servers().await?;
     let booted: BTreeSet<i32> = meta.get_booted_servers().await?.into_iter().collect();
+    let mut failed = false;
     for sid in &all {
         if let Err(e) = resync(mirror, client, *sid, booted.contains(sid)).await {
             if e.is_connection_lost() {
                 return Err(e);
             }
             tracing::warn!(server = sid, "resync failed: {e}");
+            failed = true;
         }
+    }
+    mirror.retain_servers(&all.iter().copied().collect());
+    if failed {
+        return Err(MumbleError::Ice(ice::IceError::Timeout));
     }
     Ok(())
 }
 
 pub async fn run_feed(mirror: Arc<Mirror>, client: MumbleClient, mut rx: mpsc::UnboundedReceiver<ClientEvent>) {
-    while let Some(ev) = rx.recv().await {
-        match ev {
-            ClientEvent::Connected { version, .. } => {
-                let started_at = match client.meta() {
-                    Some(m) => m.get_uptime().await.ok().map(|u| now() - u as i64),
-                    None => None,
-                };
-                if let Err(e) = resync_all(&mirror, &client).await {
-                    tracing::warn!("initial resync failed: {e}");
-                    continue;
+    let (resync_tx, mut resync_rx) = mpsc::unbounded_channel::<(i32, bool, ResyncReply)>();
+    *mirror.resync_tx.lock().unwrap() = Some(resync_tx);
+    // Pending full resync after a connect whose first attempt failed.
+    let mut retry: Option<(Version, Option<i64>, tokio::time::Instant)> = None;
+    loop {
+        let sleep_until = retry.as_ref().map(|r| r.2);
+        tokio::select! {
+            ev = rx.recv() => {
+                let Some(ev) = ev else { return };
+                match ev {
+                    ClientEvent::Connected { version, .. } => {
+                        let started_at = match client.meta() {
+                            Some(m) => m.get_uptime().await.ok().map(|u| now() - u as i64),
+                            None => None,
+                        };
+                        match resync_all(&mirror, &client).await {
+                            Ok(()) => {
+                                retry = None;
+                                mirror.set_connected(true, Some(version), started_at);
+                            }
+                            Err(e) => {
+                                tracing::warn!("initial resync failed: {e}; retrying in 5s");
+                                retry = Some((version, started_at, tokio::time::Instant::now() + Duration::from_secs(5)));
+                            }
+                        }
+                    }
+                    ClientEvent::Disconnected => {
+                        retry = None;
+                        mirror.set_connected(false, None, None);
+                    }
+                    ClientEvent::ServerStarted(sid) => {
+                        if let Err(e) = resync(&mirror, &client, sid, true).await {
+                            tracing::warn!(server = sid, "resync after start failed: {e}");
+                        }
+                    }
+                    ClientEvent::ServerStopped(sid) => {
+                        mirror.mark_stopped(sid);
+                    }
+                    ClientEvent::Server { server_id, event } => {
+                        mirror.apply_server_event(server_id, event);
+                    }
                 }
-                mirror.set_connected(true, Some(version), started_at);
             }
-            ClientEvent::Disconnected => {
-                mirror.set_connected(false, None, None);
+            req = resync_rx.recv() => {
+                let Some((sid, running, reply)) = req else { return };
+                let r = resync(&mirror, &client, sid, running).await;
+                let _ = reply.send(r);
             }
-            ClientEvent::ServerStarted(sid) => {
-                if let Err(e) = resync(&mirror, &client, sid, true).await {
-                    tracing::warn!(server = sid, "resync after start failed: {e}");
+            _ = async { tokio::time::sleep_until(sleep_until.unwrap()).await }, if sleep_until.is_some() => {
+                let (version, started_at, _) = retry.take().unwrap();
+                match resync_all(&mirror, &client).await {
+                    Ok(()) => mirror.set_connected(true, Some(version), started_at),
+                    Err(e) => {
+                        tracing::warn!("resync retry failed: {e}; retrying in 15s");
+                        retry = Some((version, started_at, tokio::time::Instant::now() + Duration::from_secs(15)));
+                    }
                 }
-            }
-            ClientEvent::ServerStopped(sid) => {
-                mirror.mark_stopped(sid);
-            }
-            ClientEvent::Server { server_id, event } => {
-                mirror.apply_server_event(server_id, event);
             }
         }
     }

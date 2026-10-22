@@ -97,15 +97,24 @@ impl Connection {
         let closed = Arc::new(AtomicBool::new(false));
         let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
 
-        // Writer task.
+        let (closed_tx, mut closed_rx) = tokio::sync::watch::channel(false);
+
+        // Writer task. Ends when the sender side is dropped or the reader
+        // declares the connection dead.
         {
             let closed = closed.clone();
             let peer = peer.clone();
             tokio::spawn(async move {
-                while let Some(msg) = rx.recv().await {
-                    if let Err(e) = wr.write_all(&msg).await {
-                        tracing::debug!(%peer, "ice write failed: {e}");
-                        break;
+                loop {
+                    tokio::select! {
+                        msg = rx.recv() => {
+                            let Some(msg) = msg else { break };
+                            if let Err(e) = wr.write_all(&msg).await {
+                                tracing::debug!(%peer, "ice write failed: {e}");
+                                break;
+                            }
+                        }
+                        _ = closed_rx.changed() => break,
                     }
                 }
                 closed.store(true, Ordering::SeqCst);
@@ -160,6 +169,7 @@ impl Connection {
                     }
                 }
                 closed.store(true, Ordering::SeqCst);
+                let _ = closed_tx.send(true);
                 let waiting: Vec<_> = pending.lock().unwrap().drain().collect();
                 for (_, s) in waiting {
                     let _ = s.send(Err(IceError::ConnectionClosed));
@@ -195,12 +205,22 @@ impl Connection {
         if self.is_closed() {
             return Err(IceError::ConnectionClosed);
         }
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        // Request id 0 means oneway and negative ids are reserved; skip them
+        // on wraparound.
+        let id = loop {
+            let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+            if id > 0 {
+                break id;
+            }
+            self.next_id.store(1, Ordering::Relaxed);
+        };
         hdr.request_id = id;
         let (tx, rx) = oneshot::channel();
         self.pending.lock().unwrap().insert(id, tx);
         let msg = encode_request(&hdr, params_encaps);
-        if self.writer.send(msg).is_err() {
+        if self.writer.send(msg).is_err() || self.is_closed() {
+            // Re-check after inserting: the reader may have drained `pending`
+            // between our first check and the insert.
             self.pending.lock().unwrap().remove(&id);
             return Err(IceError::ConnectionClosed);
         }

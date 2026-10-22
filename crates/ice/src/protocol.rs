@@ -15,6 +15,9 @@ pub const HEADER_LEN: usize = 14;
 /// still bound what a peer can make us allocate.
 pub const DEFAULT_MAX_MESSAGE_SIZE: usize = 64 * 1024 * 1024;
 
+/// Requests carrying more context entries than this are rejected.
+pub const MAX_CONTEXT_ENTRIES: usize = 64;
+
 pub const MSG_REQUEST: u8 = 0;
 pub const MSG_BATCH_REQUEST: u8 = 1;
 pub const MSG_REPLY: u8 = 2;
@@ -188,9 +191,15 @@ impl RequestHeader {
         let request_id = input.read_i32()?;
         let identity = input.read_identity()?;
         let facet = input.read_string_seq()?;
+        if facet.len() > 1 {
+            return Err(IceError::protocol("facet path longer than one element"));
+        }
         let operation = input.read_string()?;
         let mode = OpMode::from_u8(input.read_u8()?)?;
         let context = input.read_string_dict()?;
+        if context.len() > MAX_CONTEXT_ENTRIES {
+            return Err(IceError::protocol("request context too large"));
+        }
         Ok(Self {
             request_id,
             identity,

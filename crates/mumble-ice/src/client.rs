@@ -103,11 +103,36 @@ impl Drop for AbortOnDrop {
     }
 }
 
-const META_CB_NAME: &str = "meta-callback";
+/// Callback identities carry a per-process random token: the adapter port
+/// is reachable by anyone on the network, and the identity name is the
+/// only thing that stops a stranger from injecting forged events.
+fn cb_token() -> &'static str {
+    use std::sync::OnceLock;
+    static TOKEN: OnceLock<String> = OnceLock::new();
+    TOKEN.get_or_init(|| {
+        use std::hash::{BuildHasher, Hasher};
+        let mut out = String::new();
+        for _ in 0..3 {
+            let h = std::collections::hash_map::RandomState::new().build_hasher().finish();
+            out.push_str(&format!("{h:016x}"));
+        }
+        out
+    })
+}
+
+fn meta_cb_identity() -> Identity {
+    Identity::new(format!("meta-callback-{}", cb_token()), "")
+}
 
 fn server_cb_identity(id: i32) -> Identity {
-    Identity::new(format!("server-callback-{id}"), "")
+    Identity::new(format!("server-callback-{id}-{}", cb_token()), "")
 }
+
+/// How often callbacks are re-issued while connected. Murmur silently drops
+/// a callback whose delivery fails once; re-adding is idempotent.
+const REREGISTER_EVERY: Duration = Duration::from_secs(60);
+/// Timeout for the heartbeat ping; a miss means the peer is gone.
+const PING_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl MumbleClient {
     /// Bind the callback adapter and start the supervisor. Returns
@@ -116,11 +141,14 @@ impl MumbleClient {
     pub async fn start(
         config: ClientConfig,
     ) -> Result<(Self, mpsc::UnboundedReceiver<ClientEvent>), MumbleError> {
-        let adapter = ObjectAdapter::bind_with(&config.callback_bind, config.connection.max_message_size)
-            .await?;
+        let adapter = ObjectAdapter::bind_with(
+            &config.callback_bind,
+            ice::adapter::DEFAULT_INBOUND_MESSAGE_SIZE,
+        )
+        .await?;
         let (raw_tx, raw_rx) = mpsc::unbounded_channel::<Event>();
         adapter.add(
-            Identity::new(META_CB_NAME, ""),
+            meta_cb_identity(),
             Arc::new(MetaCallbackServant::new(raw_tx.clone())),
         );
         let inner = Arc::new(Inner {
@@ -169,7 +197,30 @@ impl MumbleClient {
 fn meta_cb_proxy(inner: &Inner) -> ProxyData {
     inner
         .adapter
-        .proxy_for(Identity::new(META_CB_NAME, ""), &inner.config.callback_host)
+        .proxy_for(meta_cb_identity(), &inner.config.callback_host)
+}
+
+/// Re-issue every callback registration. Errors other than a lost
+/// connection are logged and ignored (e.g. a server stopped meanwhile).
+async fn reregister_all(inner: &Inner, meta: &Meta) -> Result<(), MumbleError> {
+    if let Err(e) = meta.add_callback(&meta_cb_proxy(inner)).await {
+        if e.is_connection_lost() {
+            return Err(e);
+        }
+        tracing::warn!("meta callback re-registration failed: {e}");
+    }
+    let ids: Vec<i32> = inner.registered.read().unwrap().iter().copied().collect();
+    for id in ids {
+        match meta.server(id).add_callback(&server_cb_proxy(inner, id)).await {
+            Ok(()) => {}
+            Err(e) if e.is_connection_lost() => return Err(e),
+            Err(MumbleError::ServerBooted) | Err(MumbleError::NoSuchServer) => {
+                // Not running; it will be re-registered on `started`.
+            }
+            Err(e) => tracing::warn!(server = id, "callback re-registration failed: {e}"),
+        }
+    }
+    Ok(())
 }
 
 fn server_cb_proxy(inner: &Inner, id: i32) -> ProxyData {
@@ -257,11 +308,31 @@ async fn supervise(
         let mut hb = tokio::time::interval(cfg.heartbeat);
         hb.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         hb.tick().await; // first tick is immediate
+        let mut rereg = tokio::time::interval(REREGISTER_EVERY);
+        rereg.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        rereg.tick().await;
         let mut health = tokio::time::interval(Duration::from_secs(1));
         loop {
             tokio::select! {
                 _ = hb.tick() => {
-                    if conn.heartbeat().is_err() {
+                    // A twoway ping both keeps murmur's idle timer happy and
+                    // detects a peer that vanished without a reset.
+                    match tokio::time::timeout(PING_TIMEOUT, meta.proxy().ice_ping()).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => {
+                            tracing::warn!("mumble ice ping failed: {e}");
+                            conn.close();
+                            break;
+                        }
+                        Err(_) => {
+                            tracing::warn!("mumble ice ping timed out; dropping connection");
+                            conn.close();
+                            break;
+                        }
+                    }
+                }
+                _ = rereg.tick() => {
+                    if reregister_all(&inner, &meta).await.is_err() {
                         break;
                     }
                 }
