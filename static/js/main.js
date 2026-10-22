@@ -24,6 +24,7 @@ import {
 } from './lib/store.js';
 import { api } from './lib/api.js';
 import { getSessionPref, setSessionPref, removeSessionPref } from './lib/prefs.js';
+import { serverActionItems } from './components/ServerCardMenu.js';
 
 /** Asset base URL: 'https://host/assets/<id>/' in production, 'https://host/' in dev. */
 export const ASSET_BASE = new URL('../', import.meta.url).href;
@@ -171,6 +172,9 @@ function usePage(route) {
     route.load().then(
       (m) => {
         pageCache.set(route.name, m.default);
+        // A page serving several routes (Comp.routes, e.g. live + session) is cached under
+        // each, so moving between them neither shows "Loading…" nor remounts the page.
+        for (const n of (m.default && m.default.routes) || []) if (!pageCache.has(n)) pageCache.set(n, m.default);
         if (!cancelled) setState({ name: route.name, Comp: m.default, error: null });
       },
       (error) => {
@@ -235,12 +239,17 @@ function App() {
     body = html`<p class="page-loading" aria-busy="true">Loading…</p>`;
   } else {
     const Comp = page.Comp;
-    body = html`<${Comp} key=${loc.name + ':' + JSON.stringify(loc.params)}
+    // Comp.pageKey(loc) lets a page keep its instance across routes (live <-> session detail).
+    const key = typeof Comp.pageKey === 'function' ? Comp.pageKey(loc) : loc.name + ':' + JSON.stringify(loc.params);
+    body = html`<${Comp} key=${key}
       route=${route} params=${loc.params} query=${loc.query} loc=${loc} me=${me} />`;
   }
 
   if (route && route.public) return body;
   if (!Shell) return null; // AppShell import in flight (one tick)
+  const serverActions = admin && current
+    ? serverActionItems(current, { canDelete: me && me.servers === '*', copy: false })
+    : [];
   return html`<${Shell}
     title=${current ? current.server.name : 'Mumble'}
     sid=${sid}
@@ -248,6 +257,7 @@ function App() {
     tab=${(route && route.tab) || 'live'}
     stream=${stream}
     admin=${admin}
+    serverActions=${serverActions}
     minimal=${ui.minimal}
     onExitMinimal=${exitMinimal}
   >${body}</${Shell}>`;

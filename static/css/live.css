@@ -1,0 +1,80 @@
+/* Page styles for the live tree, its inspector and the user/channel sheets (F3).
+ * Loaded on demand by js/components/UserActions.js (liveCssReady); pages/live.js awaits it.
+ * Uses only theme.css tokens. Prefixes: live-* page, ua-* user actions, cs-* channel sheet. */
+
+/* ---------- desktop: tree + inspector ---------- */
+
+.live-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 16px;
+  align-items: start;
+}
+.live-inspector {
+  position: sticky;
+  top: 64px;
+  min-width: 0;
+}
+.live-inspector > .sheet {
+  max-height: calc(100vh - 80px);
+  max-height: calc(100dvh - 80px);
+}
+.live-inspector > .state-card { margin: 0; }
+
+/* ---------- phone session page ---------- */
+
+.live-session-page { max-width: 720px; }
+.live-session-head { display: flex; align-items: center; margin: -6px 0 8px -8px; }
+.live-session-page .sheet-inline { max-height: none; }
+
+/* ---------- user actions ---------- */
+
+.user-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.ua-facts-line { margin: 0; overflow-wrap: anywhere; }
+.ua-toggles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ua-toggle { min-height: var(--row-height); justify-content: center; }
+.ua-toggle[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+.ua-toggle[aria-pressed="true"]:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
+.ua-hint { margin: -4px 0 0; }
+.ua-list { margin: 0 -16px; border-top: 1px solid var(--server-border); }
+.ua-list .menu-item { padding-left: 16px; padding-right: 12px; border-bottom: 1px solid var(--server-border); }
+.ua-list .menu-sep { height: 8px; margin: 0; background: transparent; border-bottom: 1px solid var(--server-border); }
+.ua-list .menu-label { white-space: normal; }
+.ua-chev { flex: none; color: var(--muted-color); font-size: 1.25rem; line-height: 1; }
+.ua-list .is-danger .ua-chev { color: inherit; }
+.ua-gone, .ua-note { margin: 0; border-radius: var(--radius); }
+.ua-gone { border: 1px solid currentColor; }
+p.ua-note.banner { border: 1px solid currentColor; }
+.ua-form-actions { margin-top: 4px; }
+.ua-warn { color: var(--warn); font-weight: 600; }
+
+/* B.3 facts */
+.ua-detail { display: flex; flex-direction: column; gap: 8px; padding: 10px 0 4px; border-top: 1px solid var(--server-border); }
+.ua-detail-head { display: flex; align-items: center; gap: 8px; }
+.ua-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.ua-kv dt { color: var(--muted-color); font-size: 0.875rem; padding-top: 2px; }
+.ua-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ua-kv-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.ua-cert { display: flex; flex-direction: column; gap: 2px; }
+.ua-detail .html-preview { width: 100%; }
+
+/* ---------- channel sheet ---------- */
+
+.cs-facts { margin: 0 0 12px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.channel-sheet .ua-list { margin-top: 0; }
+.channel-sheet .channel-badges { margin-left: 4px; }
+
+/* ---------- monochrome: no colour-only meaning, heavy borders ---------- */
+
+[data-theme="monochrome"] .ua-toggle[aria-pressed="true"] {
+  background: #000;
+  border: 2px solid #000;
+  color: #fff;
+  filter: none;
+}
+[data-theme="monochrome"] .ua-warn { text-decoration: underline; }
+[data-theme="monochrome"] .ua-list .is-danger .menu-label { text-transform: uppercase; }

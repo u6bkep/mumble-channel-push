@@ -536,11 +536,15 @@ fn validate_int(e: &Entry, v: &str) -> ApiResult<String> {
     let min = e.min.unwrap_or(i32::MIN as i64);
     let max = e.max.unwrap_or(i32::MAX as i64);
     if n < min || n > max {
-        let msg = match (e.min, e.max) {
-            (Some(lo), Some(hi)) => format!("must be between {lo} and {hi}"),
-            (Some(lo), None) => format!("must be at least {lo}"),
-            (None, Some(hi)) => format!("must be at most {hi}"),
-            (None, None) => "out of range".to_owned(),
+        let msg = if n > max {
+            format!("must be at most {max}")
+        } else {
+            match (e.min, e.max) {
+                (Some(lo), Some(hi)) => format!("must be between {lo} and {hi}"),
+                (Some(lo), None) => format!("must be at least {lo}"),
+                (None, Some(hi)) => format!("must be at most {hi}"),
+                (None, None) => "out of range".to_owned(),
+            }
         };
         return Err(invalid(msg));
     }

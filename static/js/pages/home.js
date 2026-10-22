@@ -15,21 +15,41 @@
  * Prefs (B.13, written by Settings): mpa.home.hideEmpty (default true) chooses the occupied
  * tree; mpa.home.showDuration (default false) adds ticking online durations.
  *
- * Seams for F5 (server lifecycle): ServerCard takes a `menu` slot rendered at the end of
- * its header (the ⋮ ServerCardMenu: start/stop/restart/copy link) and a `badges` slot after
- * the name (the "⟳ restart needed" badge). StoppedGroup below is a minimal read-only list;
- * F5 replaces it with the interactive one.
+ * Admin parts (F5, server lifecycle): ServerCard's `menu` slot holds the ⋮ ServerCardMenu
+ * (Stop / Restart / Copy connect link / Delete; viewers get only Copy connect link) and its
+ * `badges` slot the "⟳ restart needed" RestartBadge. Stopped servers go in StoppedGroup
+ * (admins only). Kiosk mode shows none of these. The flows live in ServerCardMenu.js.
  */
 import { html, useState } from '../../vendor/preact-htm.mjs';
 import { useServers, useUi, useMe, useStream, isAdmin, onlineCount } from '../lib/store.js';
 import { getPref } from '../lib/prefs.js';
-import { formatTime, plural } from '../lib/format.js';
+import { formatTime } from '../lib/format.js';
 import { ChannelTree } from '../components/ChannelTree.js';
 import { UserSheet } from '../components/UserSheet.js';
 import { Skeleton } from '../components/Skeleton.js';
 import { EmptyState } from '../components/EmptyState.js';
 import { Button, cx } from '../components/Button.js';
 import { streamLevel } from '../components/StreamStatus.js';
+import { ServerCardMenu, RestartBadge } from '../components/ServerCardMenu.js';
+import { StoppedGroup } from '../components/StoppedGroup.js';
+
+/** Page stylesheet (css/servers.css), loaded on demand like keys.js's settings.css. */
+export const cssReady = new Promise((resolve) => {
+  const href = new URL('../../css/servers.css', import.meta.url).href;
+  if (document.querySelector('link[data-mpa-css="servers"]')) {
+    resolve(undefined);
+    return;
+  }
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = href;
+  link.setAttribute('data-mpa-css', 'servers');
+  link.onload = () => resolve(undefined);
+  link.onerror = () => resolve(undefined);
+  document.head.appendChild(link);
+  setTimeout(() => resolve(undefined), 3000);
+});
+await cssReady;
 
 /** @typedef {import('../lib/store.js').SidState} SidState */
 /** @typedef {import('../lib/types.js').LiveUser} LiveUser */
@@ -67,25 +87,6 @@ export function ServerCard({ st, streamOk, mode, showDuration, onUser, menu = nu
   </section>`;
 }
 
-/**
- * Minimal stopped-servers group (admins, not in kiosk mode). F5 replaces this with the
- * interactive version (⋮ Start / Delete per row).
- * @param {{servers: SidState[], expanded: boolean}} props
- */
-function StoppedGroup({ servers, expanded }) {
-  return html`<details class="card stopped-group" open=${expanded}>
-    <summary class="stopped-group-summary">${plural(servers.length, 'stopped server')}</summary>
-    <ul class="stopped-list">
-      ${servers.map(
-        (st) => html`<li key=${st.sid} class="stopped-row">
-          <a href=${`/s/${st.sid}/live`} class="stopped-name">${st.server.name}</a>
-          <span class="muted">Stopped</span>
-        </li>`,
-      )}
-    </ul>
-  </details>`;
-}
-
 export default function HomePage({ me }) {
   const servers = useServers();
   const ui = useUi();
@@ -107,6 +108,7 @@ export default function HomePage({ me }) {
   const visible = filter ? servers.filter((st) => filter.has(st.sid)) : servers;
   const running = visible.filter((st) => st.server.running);
   const stopped = admin && !minimal ? visible.filter((st) => !st.server.running) : [];
+  // [A*] daemon-level actions: create and delete (D.4).
   const canCreate = admin && !minimal && !!me && me.servers === '*';
 
   const onUser = minimal ? undefined : (/** @type {number} */ sid, /** @type {LiveUser} */ u) => setSheet({ sid, session: u.session });
@@ -128,10 +130,14 @@ export default function HomePage({ me }) {
       ${running.length
         ? html`<div class="home-grid">${running.map(
             (st) => html`<${ServerCard} key=${st.sid} st=${st} streamOk=${streamOk} mode=${mode}
-              showDuration=${showDuration} onUser=${onUser} />`,
+              showDuration=${showDuration} onUser=${onUser}
+              badges=${admin && !minimal ? html`<${RestartBadge} server=${st.server} />` : null}
+              menu=${minimal ? null : html`<${ServerCardMenu} st=${st} admin=${admin} canDelete=${canCreate} />`} />`,
           )}</div>`
         : html`<${EmptyState} title="No servers are running" compact=${stopped.length > 0} />`}
-      ${stopped.length ? html`<${StoppedGroup} servers=${stopped} expanded=${running.length === 0} />` : null}`;
+      ${stopped.length
+        ? html`<${StoppedGroup} servers=${stopped} expanded=${running.length === 0} canDelete=${canCreate} />`
+        : null}`;
   }
 
   return html`<div class=${cx('page', 'home', minimal && 'is-kiosk')}>

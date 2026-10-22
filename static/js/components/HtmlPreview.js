@@ -84,7 +84,10 @@ export function HtmlPreview({ html: content = '', maxHeight = 320, minHeight = 2
     const measure = () => {
       const doc = frame.contentDocument;
       if (!doc || !doc.documentElement) return;
-      const h = Math.ceil(doc.documentElement.scrollHeight);
+      // The iframe is border-box with a 1px border: add it, or short content
+      // gets a 2px-too-small viewport and a scrollbar.
+      const border = frame.offsetHeight - frame.clientHeight;
+      const h = Math.ceil(doc.documentElement.scrollHeight) + Math.max(0, border);
       setHeight(Math.max(minHeight, Math.min(h, maxHeight)));
     };
 

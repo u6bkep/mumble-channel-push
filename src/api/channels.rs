@@ -113,6 +113,23 @@ fn rev_and_channel(rev: u64, c: &Channel) -> Json<Value> {
 // Channel-password ACL convention (design B.4/B.5)
 // ---------------------------------------------------------------------------
 
+/// An ACL change is visible (inherited rules, etag) in every descendant
+/// channel, so invalidate the whole subtree.
+fn invalidate_acl_subtree(state: &AppState, sid: i32, cid: i32) {
+    let mut ids = vec![cid];
+    if let Some(channels) = state.mirror.channels(sid) {
+        let mut i = 0;
+        while i < ids.len() {
+            let p = ids[i];
+            ids.extend(channels.values().filter(|c| c.parent == p && c.id != p).map(|c| c.id));
+            i += 1;
+        }
+    }
+    for id in ids {
+        state.mirror.invalidate(sid, "acl", Some(id as i64));
+    }
+}
+
 /// Enter|Speak|LinkChannel|Whisper|TextMessage = 0x38C = 908.
 const PW_MASK: i32 = perm::ENTER | perm::SPEAK | perm::LINK_CHANNEL | perm::WHISPER | perm::TEXT_MESSAGE;
 /// The Mumble 1.6 client also includes Traverse (0x38E); recognised, never written.
@@ -598,7 +615,7 @@ pub async fn put_password(
         Some(sid),
         format!("id={cid} {}", if body.password.is_empty() { "cleared" } else { "set" }),
     );
-    state.mirror.invalidate(sid, "acl", Some(cid as i64));
+    invalidate_acl_subtree(&state, sid, cid);
     Ok(Json(json!({
         "password_set": password_set(&after),
         "acl_etag": acl_etag(&after),
@@ -771,7 +788,7 @@ pub async fn put_acl(
         Some(sid),
         format!("id={cid} rules={} groups={} inherit={inherit}", acls.len(), groups.len()),
     );
-    state.mirror.invalidate(sid, "acl", Some(cid as i64));
+    invalidate_acl_subtree(&state, sid, cid);
     Ok(with_etag(acl_doc(&state, sid, &server, cid, &after).await?))
 }
 
@@ -791,7 +808,7 @@ const PERM_NAMES: &[(i32, &str)] = &[
     (perm::KICK, "kick"),
     (perm::BAN, "ban"),
     (perm::REGISTER, "register"),
-    (perm::REGISTER_SELF, "register_self"),
+    (perm::REGISTER_SELF, "self_register"),
     (perm::RESET_USER_CONTENT, "reset_user_content"),
 ];
 

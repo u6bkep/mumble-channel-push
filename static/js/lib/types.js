@@ -416,6 +416,7 @@
  * @property {number} total
  * @property {LogEntry[]} entries        newest first
  * @property {string|null} next          cursor for older entries
+ * @property {string|null} head          cursor of the newest entry, for ?after= (follow mode)
  * @property {number} scanned
  * @property {boolean} exhausted
  */

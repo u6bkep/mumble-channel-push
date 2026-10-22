@@ -1,0 +1,133 @@
+/* Page styles for Registered users, Registration detail, Register user and Channel detail
+ * (F6), and the RegisteredUserPicker. Loaded on demand by components/RegisteredUserPicker.js
+ * (registrationsCssReady), so it is not part of the always-loaded design system.
+ * Uses only theme.css tokens. Every class is prefixed rg-. */
+
+/* ---------- page frame ---------- */
+
+.rg-page { display: flex; flex-direction: column; gap: 12px; }
+.rg-page-narrow { max-width: 760px; }
+.rg-crumb { display: inline-flex; align-items: center; align-self: flex-start; min-height: var(--row-height);
+  font-size: 0.9375rem; color: var(--server-name-color); text-decoration: none; }
+.rg-crumb:hover { text-decoration: underline; }
+.rg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rg-title { margin: 0; flex: 1 1 auto; min-width: 0; font-size: 1.375rem; overflow-wrap: anywhere; }
+.rg-title-sub { font-weight: 400; color: var(--loading-color); font-size: 1rem; }
+.rg-section-title { margin: 0; font-size: 1rem; }
+.rg-tight { margin: 0; }
+.rg-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.rg-value-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: var(--row-height); }
+.rg-value { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; display: inline-flex; align-items: center; gap: 6px; }
+.rg-warn { color: var(--warn); }
+.rg-conflict { color: var(--warn); font-weight: 600; }
+.rg-linkbtn { background: none; border: 0; padding: 0; font: inherit; color: var(--server-name-color);
+  text-decoration: underline; cursor: pointer; min-height: 0; }
+.rg-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rg-danger .btn-danger { align-self: flex-start; }
+.rg-uid { font-family: var(--font-mono); font-size: 0.875rem; color: var(--loading-color); font-weight: 400; white-space: nowrap; }
+.rg-dot { color: var(--ok); width: 1em; flex: none; text-align: center; }
+
+/* ---------- users list ---------- */
+
+.rg-toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.rg-toolbar .rg-search { flex: 1 1 220px; min-width: 0; width: auto; }
+.rg-sort { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.rg-sort-label { font-size: 0.875rem; color: var(--loading-color); }
+.rg-sort .select { width: auto; }
+.rg-status { margin: 0; }
+
+.rg-layout { display: block; }
+.rg-main { min-width: 0; }
+.rg-table { background: var(--container-bg); border: 1px solid var(--server-border); border-radius: var(--radius); }
+.rg-list { list-style: none; margin: 0; padding: 0; position: relative; }
+.rg-spacer { list-style: none; padding: 0; margin: 0; }
+.rg-item { display: flex; align-items: center; height: 44px; border-top: 1px solid var(--server-border); box-sizing: border-box; }
+.rg-list > .rg-item:first-child, .rg-list > .rg-spacer + .rg-item { border-top: 0; }
+.rg-item.is-selected { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+.rg-item .menu { flex: none; }
+/* Fixed 44px rows: users.js windows the list by ROW_H = 44. */
+.rg-row { flex: 1 1 auto; min-width: 0; height: 43px; display: flex; align-items: center; gap: 8px;
+  padding: 0 12px 0 8px; color: var(--text-color); text-decoration: none; overflow: hidden; white-space: nowrap; }
+a.rg-row:hover { background: var(--surface-2); }
+.rg-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rg-where { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis;
+  font-size: 0.875rem; color: var(--loading-color); }
+.rg-row-head { height: auto; min-height: 36px; font-size: 0.8125rem; font-weight: 600; color: var(--muted-color);
+  background: var(--surface-2); border-bottom: 1px solid var(--server-border); }
+
+@media (min-width: 1024px) {
+  .rg-row { display: grid; grid-template-columns: 1rem minmax(0, 1fr) 6rem minmax(0, 14rem); gap: 12px; }
+  .rg-row-head { padding-right: 56px; } /* 44px menu column + the row's 12px padding */
+  .rg-where { max-width: none; }
+  .rg-layout.has-pane { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 420px); gap: 16px; align-items: start; }
+  .rg-pane { position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow-y: auto;
+    background: var(--container-bg); border: 1px solid var(--server-border); border-radius: var(--radius); padding: 16px; }
+}
+
+/* ---------- registration detail ---------- */
+
+.rg-detail { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.rg-page .rg-detail:not(.is-embedded) { background: var(--container-bg); border: 1px solid var(--server-border);
+  border-radius: var(--radius); padding: 16px; }
+.rg-detail-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rg-detail-title { margin: 0; flex: 1 1 auto; min-width: 0; font-size: 1.25rem; overflow-wrap: anywhere; }
+.rg-detail-name { overflow-wrap: anywhere; }
+.rg-presence { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 32px; }
+.rg-online { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+
+.rg-avatar-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.rg-avatar { width: 128px; height: 128px; flex: none; border-radius: var(--radius); object-fit: cover;
+  border: 1px solid var(--server-border); background: var(--surface-2); }
+.rg-avatar-ph { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  color: var(--loading-color); text-align: center; padding: 6px; box-sizing: border-box; }
+.rg-avatar-initial { font-size: 3rem; font-weight: 600; line-height: 1; }
+.rg-avatar-ph .rg-avatar-note { font-size: 0.6875rem; font-weight: 400; line-height: 1.2; }
+.rg-avatar-ph.is-loading .rg-avatar-initial { opacity: 0.4; }
+.rg-avatar-ph:has(.rg-avatar-note) .rg-avatar-initial { font-size: 2rem; }
+
+.rg-kv { margin: 0; display: flex; flex-direction: column; }
+.rg-kv-row { display: grid; grid-template-columns: 1fr; gap: 2px; padding: 8px 0; border-top: 1px solid var(--server-border); }
+.rg-kv-row:first-child { border-top: 0; }
+.rg-kv dt { font-size: 0.8125rem; color: var(--loading-color); }
+.rg-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.rg-kv dd > .rg-value-row { min-height: 36px; }
+@media (min-width: 560px) {
+  .rg-detail:not(.is-embedded) .rg-kv-row { grid-template-columns: 8.5em minmax(0, 1fr); gap: 12px; align-items: start; }
+  .rg-detail:not(.is-embedded) .rg-kv dt { padding-top: 10px; }
+}
+.rg-detail .rg-danger { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--server-border); }
+
+/* ---------- register form ---------- */
+
+.rg-form { gap: 16px; }
+
+/* ---------- channel detail ---------- */
+
+.rg-ch-grid { display: flex; flex-direction: column; gap: 12px; }
+.rg-ch-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+@media (min-width: 1024px) {
+  .rg-ch-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+}
+.rg-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.rg-title .badge, .rg-title .icon { vertical-align: middle; }
+.rg-card.rg-danger { border-color: var(--danger); }
+
+/* ---------- RegisteredUserPicker ---------- */
+
+.rg-pick { display: flex; flex-direction: column; gap: 8px; }
+.rg-pick-status { margin: 0; }
+.rg-pick-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--server-border); border-radius: var(--radius); }
+.rg-pick-list > li { border-top: 1px solid var(--server-border); }
+.rg-pick-list > li:first-child { border-top: 0; }
+.rg-pick-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--row-height); padding: 0 12px 0 8px;
+  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rg-pick-row:hover:not(:disabled) { background: var(--surface-2); }
+.rg-pick-row.is-disabled { cursor: default; color: var(--muted-color); }
+.rg-pick-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-pick-note { font-size: 0.8125rem; font-style: italic; }
+
+/* ---------- monochrome: no colour-only meaning ---------- */
+
+[data-theme="monochrome"] .rg-dot { color: var(--text-color); }
+[data-theme="monochrome"] .rg-item.is-selected { box-shadow: none; outline: 2px solid var(--text-color); outline-offset: -2px; }
+[data-theme="monochrome"] .rg-warn, [data-theme="monochrome"] .rg-conflict { color: var(--text-color); font-weight: 600; }

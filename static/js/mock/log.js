@@ -5,8 +5,11 @@
  * Cursor semantics (the mock's reading of D.8; see the F0a report):
  *   - `cursor`/`next` is opaque: base64 of {t: total_at_first_query, o: offset_from_newest}.
  *     If the log grew by d since, the offset is shifted by d so pages do not shift.
- *   - `after=<n>` returns entries with index >= n (index 0 = oldest), newest first. A client
- *     following the log passes the `total` from its previous response.
+ *   - `head` (first pages and follow responses; null on older pages) is the cursor of the
+ *     newest entry, {t: total, o: 0}. `after=<head>` returns only entries newer than it,
+ *     newest first, with a fresh `head`; `exhausted: false` means more than `limit` are
+ *     newer. This matches the real backend (src/api/log.rs).
+ *   - `kinds=` keeps only the listed kinds (like the backend's include filter).
  */
 
 /** Murmur's actor prefix: "<session:name(userid)> text". */
@@ -121,14 +124,26 @@ export function queryLog(log, q) {
   const limit = Math.max(1, Math.min(1000, Number(q.get('limit')) || 200));
   const needle = (q.get('q') || '').toLowerCase();
   const exclude = new Set((q.get('exclude') || '').split(',').filter(Boolean));
+  const include = new Set((q.get('kinds') || '').split(',').filter(Boolean));
   /** @param {import('../lib/types.js').LogEntry} e */
-  const keep = (e) => !exclude.has(e.kind) && (!needle || e.text.toLowerCase().includes(needle) || e.raw.toLowerCase().includes(needle));
+  const keep = (e) => !exclude.has(e.kind) && (!include.size || include.has(e.kind)) &&
+    (!needle || e.text.toLowerCase().includes(needle) || e.raw.toLowerCase().includes(needle));
+  const head = encodeCursor({ t: total, o: 0 });
 
   const after = q.get('after');
-  if (after !== null) {
-    const from = Math.max(0, Math.min(total, Number(after) || 0));
-    const entries = log.slice(from).reverse().map(toEntry).filter(keep).slice(0, limit);
-    return { total, entries, next: null, scanned: total - from, exhausted: true };
+  if (after) {
+    const c = decodeCursor(after);
+    const newer = c ? Math.max(0, Math.min(total, c.o + Math.max(0, total - c.t))) : 0;
+    const fresh = log.slice(total - newer).reverse().map(toEntry);
+    /** @type {import('../lib/types.js').LogEntry[]} */
+    const entries = [];
+    let scanned = 0;
+    for (const e of fresh) {
+      if (entries.length >= limit) break;
+      scanned++;
+      if (keep(e)) entries.push(e);
+    }
+    return { total, entries, next: null, head, scanned, exhausted: scanned >= fresh.length };
   }
 
   let offset = 0;
@@ -150,5 +165,5 @@ export function queryLog(log, q) {
     }
   }
   const exhausted = pos >= total;
-  return { total, entries, next: exhausted ? null : encodeCursor({ t: total, o: pos }), scanned, exhausted };
+  return { total, entries, next: exhausted ? null : encodeCursor({ t: total, o: pos }), head: cur ? null : head, scanned, exhausted };
 }

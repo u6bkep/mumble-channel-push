@@ -1,0 +1,163 @@
+/* Page styles for Config (B.9) and Certificate (B.10), task F7.
+ * Loaded on demand by js/pages/config.js (certificate.js imports it). Uses only theme.css
+ * tokens; classes are prefixed cfg- / cert-. */
+
+/* ---------- page frame ---------- */
+
+.cfg-page, .cert-page { max-width: 1100px; display: flex; flex-direction: column; gap: 12px; }
+.cert-page { max-width: 820px; }
+.cfg-head { display: flex; align-items: center; gap: 8px; }
+.cfg-head h2 { margin: 0; flex: 1 1 auto; min-width: 0; }
+.cfg-loaded { font-size: 0.8125rem; color: var(--muted-color); white-space: nowrap; }
+.cfg-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.cfg-search { flex: 1 1 220px; min-width: 0; }
+
+.cfg-stopped, .cfg-restart {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--server-border);
+  border-radius: var(--radius);
+  font-size: 0.9375rem;
+}
+.cfg-stopped { background: var(--surface-2); }
+.cfg-restart {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  background: var(--warn-bg); color: var(--warn); border-color: currentColor; font-weight: 600;
+}
+.cfg-restart-text { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.cfg-restart-keys { font-weight: 400; font-size: 0.875rem; }
+
+/* ---------- groups ---------- */
+
+.cfg-group {
+  background: var(--container-bg);
+  border: 1px solid var(--server-border);
+  border-radius: var(--radius);
+}
+.cfg-group-head { margin: 0; font-size: 1rem; }
+.cfg-group-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: var(--row-height); padding: 6px 12px;
+  background: none; border: 0; color: var(--header-color); font: inherit; font-weight: 700;
+  text-align: left; cursor: pointer; border-radius: var(--radius);
+}
+.cfg-group-toggle:hover:not(:disabled) { background: var(--surface-2); }
+.cfg-group-toggle:disabled { cursor: default; color: var(--header-color); opacity: 1; }
+.cfg-group-title { flex: 1 1 auto; }
+.cfg-group-count { font-size: 0.8125rem; font-weight: 400; color: var(--muted-color); }
+.cfg-group.is-open .cfg-group-head { border-bottom: 1px solid var(--server-border); }
+.cfg-group-note { margin: 0; padding: 8px 12px; font-size: 0.875rem; color: var(--loading-color); }
+.cfg-chevron { width: 1em; flex: none; color: var(--muted-color); }
+
+@media (min-width: 1024px) {
+  .cfg-group-head { position: sticky; top: 52px; z-index: 5; background: var(--container-bg); border-radius: var(--radius) var(--radius) 0 0; }
+}
+
+/* ---------- rows ---------- */
+
+.cfg-row-wrap:not([hidden]) ~ .cfg-row-wrap > .cfg-row,
+.cfg-group-note + .cfg-row-wrap > .cfg-row { border-top: 1px solid var(--server-border); }
+.cfg-row { min-width: 0; }
+.cfg-row.is-dirty { box-shadow: inset 3px 0 0 var(--accent); }
+
+.cfg-title { min-width: 0; overflow-wrap: anywhere; }
+.cfg-label { font-weight: 600; }
+.cfg-key { color: var(--muted-color); font-size: 0.875rem; }
+.cfg-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.cfg-badges .badge { font-size: 0.6875rem; letter-spacing: 0.02em; }
+.cfg-default { display: block; font-size: 0.8125rem; color: var(--muted-color); overflow-wrap: anywhere; }
+.cfg-notes { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cfg-notes p { margin: 0; font-size: 0.8125rem; color: var(--loading-color); overflow-wrap: anywhere; }
+.cfg-note { color: var(--text-color) !important; }
+.cfg-hint { margin: 0; font-size: 0.8125rem; color: var(--muted-color); }
+.cfg-warn { margin: 0; font-size: 0.875rem; color: var(--warn); }
+.cfg-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; }
+.cfg-extra { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
+.cfg-extra .html-preview { align-self: stretch; }
+.cfg-test { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; }
+.cfg-test .input { flex: 1 1 160px; min-width: 0; width: auto; }
+.cfg-match { font-size: 0.875rem; font-weight: 600; }
+.cfg-match.is-ok { color: var(--ok); }
+.cfg-match.is-bad { color: var(--danger); }
+.cfg-row .field { margin: 0; }
+.cfg-row .textarea { width: 100%; }
+
+/* phone: collapsed rows that expand in place */
+.cfg-row.is-phone { padding: 0; }
+.cfg-row-toggle {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%;
+  min-height: var(--row-height); padding: 10px 12px;
+  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.cfg-row-toggle:hover { background: var(--surface-2); }
+.cfg-row-top { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; min-width: 0; }
+.cfg-preview { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9375rem; }
+.cfg-row-body { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; min-width: 0; }
+
+/* managed rows (no expand) */
+.cfg-row.is-managed { padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.cfg-row.is-managed .cfg-row-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cfg-managed-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-content: space-between; min-width: 0; overflow-wrap: anywhere; }
+
+/* desktop: always-open three-column rows */
+@media (min-width: 1024px) {
+  .cfg-row.is-desktop, .cfg-row.is-managed.is-desktop {
+    display: grid; grid-template-columns: minmax(220px, 1fr) minmax(0, 1.5fr) 220px; gap: 6px 16px;
+    align-items: start; padding: 10px 12px;
+  }
+  .cfg-row.is-desktop .cfg-row-head { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .cfg-row.is-desktop .cfg-row-edit { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .cfg-row.is-managed.is-desktop .cfg-row-edit { grid-column: 2 / 4; }
+  .cfg-row.is-desktop .cfg-actions { padding-top: 2px; }
+}
+
+/* ---------- global (read-only) ---------- */
+
+.cfg-global { margin: 0; padding: 0 12px 8px; }
+.cfg-global-row { display: grid; grid-template-columns: minmax(0, 14em) minmax(0, 1fr); gap: 4px 16px; padding: 6px 0;
+  border-top: 1px solid var(--server-border); }
+.cfg-global-row dt, .cfg-global-row dd { margin: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
+@media (max-width: 480px) { .cfg-global-row { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+
+/* ---------- add key ---------- */
+
+.cfg-addkey { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px 12px; align-items: end;
+  padding: 10px 12px; border-top: 1px solid var(--server-border); }
+
+/* ---------- certificate ---------- */
+
+.cert-card { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.cert-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 16px; margin: 0; }
+.cert-kv dt { color: var(--loading-color); font-size: 0.875rem; padding-top: 2px; }
+.cert-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.cert-explain { font-size: 0.875rem; color: var(--loading-color); }
+.cert-problem { color: var(--warn); }
+.cert-fp { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.cert-fp-value { font-family: var(--font-mono); font-size: 0.8125rem; overflow-wrap: anywhere; word-break: break-all; min-width: 0; flex: 1 1 200px; }
+.cert-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cert-note { margin: 0; font-size: 0.875rem; color: var(--loading-color); }
+.cert-upload { display: flex; flex-direction: column; gap: 12px; }
+.cert-pem { display: flex; flex-direction: column; gap: 4px; }
+.cert-pem-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cert-pem .textarea { width: 100%; font-size: 0.75rem; }
+.cert-moved { margin: 0; font-size: 0.875rem; }
+.cert-error { padding: 10px 12px; border: 1px solid currentColor; border-radius: var(--radius); background: var(--danger-bg); color: var(--danger); }
+.cert-error p { margin: 4px 0 0; color: var(--text-color); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.cert-upload-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 480px) {
+  .cert-kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .cert-kv dd { margin-bottom: 8px; }
+}
+
+/* ---------- monochrome: no colour-only meaning ---------- */
+
+[data-theme="monochrome"] .cfg-restart { background: #fff; color: #000; border: 2px dashed #000; }
+[data-theme="monochrome"] .cfg-row.is-dirty { box-shadow: inset 4px 0 0 #000; }
+[data-theme="monochrome"] .cfg-match.is-ok, [data-theme="monochrome"] .cfg-match.is-bad { color: #000; }
+[data-theme="monochrome"] .cfg-warn, [data-theme="monochrome"] .cert-problem { color: #000; text-decoration: underline; }
+[data-theme="monochrome"] .cert-error { background: #fff; color: #000; border: 3px solid #000; }
+
+/* channel editor */
+.cfg-channel { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.cfg-channel-name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.cfg-channel .field-error { flex-basis: 100%; }

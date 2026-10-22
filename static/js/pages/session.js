@@ -1,7 +1,8 @@
-// Placeholder for the Session page; replaced by its implementation task.
-import { html } from '../../vendor/preact-htm.mjs';
-
-export default function Page(props) {
-  const params = props && props.params ? JSON.stringify(props.params) : '';
-  return html`<section class="page"><h2>Session</h2><p class="muted">Not implemented yet. ${params}</p></section>`;
-}
+// @ts-check
+/**
+ * Session detail (`/s/:sid/session/:session`, spec B.3) is served by the live page: on phone
+ * it renders the full session page, on desktop the tree with the session in the inspector.
+ * One component serves both routes so main.js keeps the page instance (and the tree's state)
+ * when the URL moves between them; see LivePage.routes / LivePage.pageKey in pages/live.js.
+ */
+export { default } from './live.js';

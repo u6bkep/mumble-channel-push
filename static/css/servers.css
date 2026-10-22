@@ -1,0 +1,93 @@
+/* Page styles for server lifecycle (F5): Home's ⋮ menu, restart badge and stopped group,
+ * and the New server page. Loaded on demand by js/pages/home.js and js/pages/server-new.js
+ * (link[data-mpa-css="servers"]). Uses only theme.css tokens. */
+
+/* ---------- Home: card header additions ---------- */
+
+/* The restart badge gets its own line under the name, so a phone-width header never
+ * squeezes the name (or pushes ⋮ to a second line). */
+.server-card-head { flex-wrap: wrap; row-gap: 0; }
+/* basis 0: name, count and ⋮ always share the first line; the name wraps inside its link. */
+.server-card-head > .server-card-link { flex: 1 1 0; }
+.srv-badge-row { order: 1; flex: 1 0 100%; display: flex; gap: 6px; margin: -4px 0 4px; }
+.srv-menu { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.srv-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  color: var(--loading-color);
+  white-space: nowrap;
+}
+.srv-warn strong { color: var(--danger); }
+.srv-dialog-body p { margin: 0; }
+.srv-dialog-body p + p { margin-top: 6px; }
+
+/* ---------- Home: stopped group ---------- */
+
+.stopped-row { flex-wrap: wrap; row-gap: 0; padding: 2px 0; }
+.stopped-name { overflow-wrap: anywhere; font-weight: 600; color: var(--server-name-color); }
+.stopped-state { flex: none; color: var(--muted-color); font-size: 0.875rem; white-space: nowrap; }
+.stopped-row .srv-menu { margin-left: auto; }
+
+/* ---------- New server ---------- */
+
+.srv-page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.srv-page > h1 { margin: 0; overflow-wrap: anywhere; }
+.srv-page > h1:focus { outline: none; }
+.srv-head { display: flex; flex-direction: column; gap: 2px; }
+.srv-head > h1 { margin: 0; }
+.srv-crumb { display: inline-flex; align-items: center; min-height: var(--row-height); font-size: 0.9375rem; align-self: flex-start; }
+
+.srv-section {
+  background-color: var(--container-bg);
+  border: 1px solid var(--server-border);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.srv-section > h2 { margin: 0; font-size: 1.125rem; }
+.srv-form .field { margin: 0; }
+.srv-checks { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+
+.srv-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.srv-actions-end { justify-content: flex-end; }
+.srv-actions > .btn { min-height: var(--row-height); }
+
+.srv-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.srv-kv dt { color: var(--loading-color); font-size: 0.875rem; padding-top: 1px; }
+.srv-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+.srv-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--warn);
+  background: var(--warn-bg);
+  color: var(--text-color);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: 0.9375rem;
+  overflow-wrap: anywhere;
+}
+.srv-callout strong { color: var(--warn); }
+.srv-callout-danger { border-color: var(--danger); background: var(--danger-bg); }
+.srv-callout-danger strong { color: var(--danger); }
+
+/* ---------- monochrome (E.5: no colour-only meaning, heavy borders) ---------- */
+
+[data-theme="monochrome"] .srv-callout { border: 2px dashed #000; background: #fff; }
+[data-theme="monochrome"] .srv-callout-danger { border: 3px solid #000; }
+[data-theme="monochrome"] .srv-callout strong,
+[data-theme="monochrome"] .srv-warn strong { color: #000; text-decoration: underline; }
+[data-theme="monochrome"] .stopped-name { color: #000; }
