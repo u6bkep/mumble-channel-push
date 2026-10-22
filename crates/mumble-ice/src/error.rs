@@ -100,9 +100,12 @@ impl From<IceError> for MumbleError {
                 None => MumbleError::OtherException(u),
             },
             IceError::ObjectNotExist { .. } => MumbleError::NoSuchServer,
-            // Murmur 1.5 throws several exceptions that the slice does not
-            // declare; Ice reports those as UnknownUserException with the
-            // type id in the message text.
+            // Fallback for an UnknownUserException reply that carries a
+            // type id in its text. Note: murmur 1.5.735 sends the exceptions
+            // its slice does not declare (listener ops, sendWelcomeMessage)
+            // as ordinary user-exception replies, which take the `User`
+            // branch above; slice-generated stubs are what usually rewrite
+            // those into UnknownUserException client-side.
             IceError::UnknownUser(ref msg) => {
                 let candidate = msg
                     .split(|c: char| c.is_whitespace() || c == '\'' || c == '"' || c == '\n')

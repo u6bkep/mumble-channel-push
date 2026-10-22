@@ -15,7 +15,10 @@ pub enum ServerEvent {
     UserConnected(User),
     UserDisconnected(User),
     UserStateChanged(User),
-    UserTextMessage { user: User, message: TextMessage },
+    UserTextMessage {
+        user: User,
+        message: TextMessage,
+    },
     /// Only fired for channels created by clients, not by Ice `addChannel`.
     ChannelCreated(Channel),
     ChannelRemoved(Channel),
@@ -31,6 +34,9 @@ pub enum MetaEvent {
 }
 
 /// Something that happened on the daemon, tagged with the virtual server.
+// Events are moved through channels one at a time; boxing the large variant
+// would cost an allocation per event for no benefit.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Server { server_id: i32, event: ServerEvent },
@@ -64,7 +70,7 @@ impl Servant for ServerCallbackServant {
             "userStateChanged" => ServerEvent::UserStateChanged(User::decode(input)?),
             "userTextMessage" => {
                 let user = User::decode(input)?;
-                let message = decode_text_message(input)?;
+                let message = TextMessage::decode(input)?;
                 ServerEvent::UserTextMessage { user, message }
             }
             "channelCreated" => ServerEvent::ChannelCreated(Channel::decode(input)?),
@@ -78,15 +84,6 @@ impl Servant for ServerCallbackServant {
         });
         Ok(OutputStream::new())
     }
-}
-
-fn decode_text_message(i: &mut InputStream<'_>) -> Result<TextMessage, ice::IceError> {
-    Ok(TextMessage {
-        sessions: i.read_i32_seq()?,
-        channels: i.read_i32_seq()?,
-        trees: i.read_i32_seq()?,
-        text: i.read_string()?,
-    })
 }
 
 pub struct MetaCallbackServant {

@@ -81,7 +81,12 @@ impl Meta {
     pub async fn get_booted_servers(&self) -> Result<Vec<i32>> {
         Ok(self
             .proxy
-            .invoke("getBootedServers", OpMode::Idempotent, |_| {}, read_server_ids)
+            .invoke(
+                "getBootedServers",
+                OpMode::Idempotent,
+                |_| {},
+                read_server_ids,
+            )
             .await?)
     }
 
@@ -98,7 +103,12 @@ impl Meta {
     pub async fn get_server(&self, id: i32) -> Result<Option<Server>> {
         let p = self
             .proxy
-            .invoke("getServer", OpMode::Idempotent, |o| o.write_i32(id), |i| i.read_proxy())
+            .invoke(
+                "getServer",
+                OpMode::Idempotent,
+                |o| o.write_i32(id),
+                |i| i.read_proxy(),
+            )
             .await?;
         Ok(p.map(|_| self.server(id)))
     }
@@ -122,7 +132,7 @@ impl Meta {
     pub async fn get_default_conf(&self) -> Result<BTreeMap<String, String>> {
         Ok(self
             .proxy
-            .invoke("getDefaultConf", OpMode::Idempotent, |_| {}, |i| decode_map(i))
+            .invoke("getDefaultConf", OpMode::Idempotent, |_| {}, decode_map)
             .await?)
     }
 
@@ -142,6 +152,14 @@ impl Meta {
             .await?)
     }
 
+    /// `Ice::SliceChecksumDict` (type id -> checksum) for the server's slice.
+    pub async fn get_slice_checksums(&self) -> Result<BTreeMap<String, String>> {
+        Ok(self
+            .proxy
+            .invoke("getSliceChecksums", OpMode::Idempotent, |_| {}, decode_map)
+            .await?)
+    }
+
     pub async fn add_callback(&self, cb: &ProxyData) -> Result<()> {
         Ok(self
             .proxy
@@ -152,24 +170,31 @@ impl Meta {
     pub async fn remove_callback(&self, cb: &ProxyData) -> Result<()> {
         Ok(self
             .proxy
-            .invoke_void("removeCallback", OpMode::Normal, |o| o.write_proxy(Some(cb)))
+            .invoke_void("removeCallback", OpMode::Normal, |o| {
+                o.write_proxy(Some(cb))
+            })
             .await?)
     }
 }
 
 async fn fetch_version(proxy: &Proxy) -> Result<Version> {
     Ok(proxy
-        .invoke("getVersion", OpMode::Idempotent, |_| {}, |i| {
-            let major = i.read_i32()?;
-            let minor = i.read_i32()?;
-            let patch = i.read_i32()?;
-            let _text = i.read_string()?;
-            Ok(Version {
-                major,
-                minor,
-                patch,
-            })
-        })
+        .invoke(
+            "getVersion",
+            OpMode::Idempotent,
+            |_| {},
+            |i| {
+                let major = i.read_i32()?;
+                let minor = i.read_i32()?;
+                let patch = i.read_i32()?;
+                let _text = i.read_string()?;
+                Ok(Version {
+                    major,
+                    minor,
+                    patch,
+                })
+            },
+        )
         .await?)
 }
 
