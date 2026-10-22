@@ -14,7 +14,8 @@
  *   - An incremental event (channel, channel_removed, user, user_removed) applies only if
  *     ev.rev > state.rev; then state.rev = ev.rev. A gap is not an error. An event arriving
  *     before the sid's first snapshot is ignored (the snapshot will carry it).
- *   - Mutation responses {rev, user|channel} go through applyMutation() with the same rule.
+ *   - Mutation responses {rev, user|channel} go through applyMutation(): the entity is applied
+ *     when rev > state.rev, but state.rev is NOT advanced (the stream echo does that).
  *
  * Besides the per-sid state the store holds `me` (GET /api/v1/me), the stream state written
  * by events.js, a small `ui` slice (kiosk mode, server filter) and a registrations cache.
@@ -322,9 +323,28 @@ function applyIncremental(type, d) {
  */
 export function applyMutation(sid, result) {
   if (!result || typeof result.rev !== 'number') return 'ignored';
-  if (result.user) return applyIncremental('user', { sid, rev: result.rev, user: result.user });
-  if (result.channel) return applyIncremental('channel', { sid, rev: result.rev, channel: result.channel });
-  return 'ignored';
+  // The response travels out of band from the stream: events with lower revs
+  // for OTHER entities may still be in flight. So apply this entity if the
+  // stream has not already shown something newer, but never advance
+  // state.rev from a mutation response; the stream's own echo does that.
+  const st = sids.get(sid);
+  if (!st || st.rev == null) return 'ignored';
+  if (!(result.rev > st.rev)) return 'stale';
+  let next;
+  if (result.user) {
+    const users = new Map(st.users);
+    users.set(result.user.session, result.user);
+    next = withPatch(st, withUsers(st, users));
+  } else if (result.channel) {
+    const channels = new Map(st.channels);
+    channels.set(result.channel.id, result.channel);
+    next = withPatch(st, { channels });
+  } else {
+    return 'ignored';
+  }
+  sids.set(sid, next);
+  emitSid(sid);
+  return 'applied';
 }
 
 /** @param {InvalidateEvent} d */

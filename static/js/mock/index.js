@@ -23,6 +23,7 @@
 
 import { buildWorld } from './fixtures.js';
 import { createBackend } from './backend.js';
+import { withAudit } from './audit.js';
 import { Hub, makeEventSourceClass } from './stream.js';
 import { startEmitter } from './emitter.js';
 
@@ -54,7 +55,7 @@ export function installMock({ role = 'admin', latencyMs = 60, dropEveryMs = 60_0
   world.role = role;
   const hub = new Hub();
   hub.latencyMs = latencyMs;
-  const backend = createBackend(world, hub);
+  const backend = withAudit(createBackend(world, hub), world); // + GET /api/v1/audit (F2)
   const em = emitter ? startEmitter(world, backend, hub, { dropEveryMs }) : null;
 
   const realFetch = window.fetch.bind(window);

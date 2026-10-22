@@ -643,6 +643,85 @@ html.modal-open, html.modal-open body { overflow: hidden; }
 .empty-channel { color: var(--empty-color); font-style: italic; }
 .updated-time { font-size: 12px; color: var(--timestamp-color); margin-top: 5px; text-align: right; }
 
+/* ---- F1: ChannelTree / ChannelRow / UserRow / StatusIcons, Home cards, UserSheet ---- */
+
+.tree, .tree-group { list-style: none; margin: 0; padding: 0; }
+.tree-item { margin: 0; padding: 0; }
+.status-icons { display: inline-flex; align-items: center; gap: 5px; }
+.user-name { overflow-wrap: anywhere; }
+.user-duration { font-size: 0.8125rem; color: var(--muted-color); }
+.tree-mark { background: var(--warn-bg); color: inherit; border-radius: 2px; padding: 0 1px; }
+
+/* buttons that look like text rows */
+button.user-row, .channel-main, .channel-toggle {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  margin: 0;
+  text-align: left;
+  border-radius: var(--radius);
+}
+button.user-row, button.channel-main, button.channel-toggle { cursor: pointer; }
+button.user-row:hover, button.channel-main:hover:not(:disabled), button.channel-toggle:hover { background: var(--surface-2); }
+.user-row.is-selected, .channel-row.is-selected { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+
+/* compact = the legacy viewer: bold channel names, "• name", 5px nesting steps */
+.tree-compact .tree-channel { margin-bottom: 10px; }
+.tree-compact .tree-channel .tree-channel:last-child { margin-bottom: 0; }
+.tree-compact .tree-group { margin-top: 5px; }
+.tree-compact .channel-row { padding-left: calc(5px + var(--depth, 0) * 5px); }
+.tree-compact .user-row { width: 100%; margin: 0; padding: 2px 0 2px calc(5px + var(--depth, 0) * 5px); min-height: 28px; }
+.tree-compact .tree-root-hidden > .tree-group { margin-top: 0; }
+
+/* comfortable = Live: 44px rows, chevrons, counts, badges */
+.tree-comfortable .channel-row { display: flex; align-items: center; min-height: var(--row-height); padding-left: calc(var(--depth, 0) * 16px); }
+.tree-comfortable .channel-toggle { flex: none; width: 32px; min-height: var(--row-height); display: inline-flex; align-items: center; justify-content: center; color: var(--muted-color); padding: 0; }
+.tree-comfortable .channel-toggle.is-spacer { display: inline-block; }
+.tree-comfortable .channel-main { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 0 8px; min-height: var(--row-height); padding: 4px 6px; }
+.tree-comfortable .channel-row.is-disabled .channel-main { opacity: 0.5; cursor: not-allowed; }
+.tree-comfortable .user-row { width: 100%; margin: 0; min-height: var(--row-height); padding: 4px 6px 4px calc(var(--depth, 0) * 16px + 32px); }
+.channel-count { color: var(--muted-color); font-size: 0.875rem; }
+.channel-badges { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-color); }
+.channel-badge { display: inline-flex; min-width: 16px; justify-content: center; }
+.channel-menu { flex: none; }
+.channel-row.is-drop-target { outline: 2px dashed var(--accent); outline-offset: -2px; }
+
+/* Home */
+.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 10px; align-items: start; }
+.home-grid > .server-card, .home-grid > .skeleton { margin-bottom: 0; min-width: 0; }
+.server-card-head { display: flex; align-items: center; gap: 8px; margin: -6px 0 6px; min-height: 36px; }
+.server-card-link { flex: 1 1 auto; min-width: 0; text-decoration: none; display: flex; align-items: center; min-height: 36px; }
+.server-card-link:hover .server-name { text-decoration: underline; }
+.server-card-head .server-name { margin: 0; overflow-wrap: anywhere; }
+.server-card-count { flex: none; color: var(--loading-color); font-size: 0.9375rem; white-space: nowrap; }
+.server-card-join { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 8px; font-size: 0.875rem; min-height: 28px; }
+.live-sourced.is-stale { opacity: 0.6; }
+.stopped-group { margin-top: 10px; padding: 0; }
+.stopped-group-summary { cursor: pointer; padding: 12px 15px; min-height: var(--row-height); font-weight: 600; }
+.stopped-list { list-style: none; margin: 0; padding: 0 15px 8px; }
+.stopped-row { display: flex; align-items: center; gap: 8px; min-height: var(--row-height); border-top: 1px solid var(--server-border); }
+.stopped-name { flex: 1 1 auto; min-width: 0; }
+.home-actions { margin-top: 12px; display: flex; justify-content: center; }
+
+/* Live (minimal F1 page) */
+.live-toolbar { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.live-toolbar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.live-tree-card { padding: 6px 8px; }
+
+/* UserSheet */
+.user-info-gone { margin: 0 0 12px; border-radius: var(--radius); }
+.user-info-list { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; margin: 0; }
+.user-info-list dt { color: var(--muted-color); font-size: 0.875rem; padding-top: 1px; }
+.user-info-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.user-status-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.user-info-list .user-icon { margin-right: 4px; }
+
+[data-theme="monochrome"] .tree-mark { background: #fff; text-decoration: underline; font-weight: 700; }
+[data-theme="monochrome"] .user-row.is-selected,
+[data-theme="monochrome"] .channel-row.is-selected { background: #fff; box-shadow: inset 4px 0 0 #000; }
+[data-theme="monochrome"] .live-sourced.is-stale { opacity: 0.6; }
+
 /* ======================================================= monochrome (E.5) */
 
 [data-theme="monochrome"] .btn { border-width: 2px; border-color: #000; }

@@ -10,6 +10,10 @@ pub async fn get_me(State(state): State<AppState>, who: Principal) -> Json<Value
         PrincipalKind::ApiKey { id } => (None, Some(id.clone())),
         PrincipalKind::Dev => (None, None),
     };
+    let session_expires_at = match &who.kind {
+        PrincipalKind::Session { id, .. } => crate::auth::sessions::expires_at(&state, id).await,
+        _ => None,
+    };
     Json(json!({
         "principal": {
             "kind": who.kind_str(),
@@ -19,7 +23,7 @@ pub async fn get_me(State(state): State<AppState>, who: Principal) -> Json<Value
         },
         "role": who.role.as_str(),
         "servers": who.scope.to_json(),
-        "session_expires_at": Value::Null,
+        "session_expires_at": session_expires_at,
         "public_origin": state.config.public_url,
     }))
 }

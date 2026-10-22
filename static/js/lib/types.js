@@ -96,7 +96,7 @@
 
 /**
  * @typedef {Object} Me
- * @property {{kind: 'session'|'api_key'|'jwt', name: string, sub: string|null, key_id: string|null}} principal
+ * @property {{kind: 'session'|'api_key'|'jwt'|'dev', name: string, sub: string|null, key_id: string|null}} principal
  * @property {Role} role
  * @property {ServerScope} servers
  * @property {number|null} session_expires_at

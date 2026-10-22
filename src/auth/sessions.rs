@@ -197,6 +197,24 @@ pub async fn is_live(state: &AppState, id: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Expiry of a session row, if it exists.
+pub async fn expires_at(state: &AppState, id: &str) -> Option<i64> {
+    let id = id.to_owned();
+    state
+        .db
+        .call(move |c| {
+            c.query_row(
+                "SELECT expires_at FROM sessions WHERE id = ?1",
+                params![id],
+                |r| r.get::<_, i64>(0),
+            )
+            .optional()
+        })
+        .await
+        .ok()
+        .flatten()
+}
+
 /// Delete by cookie value (logout).
 pub async fn revoke_by_cookie(state: &AppState, cookie: &str) -> Result<(), ApiError> {
     let id = sha256_hex(cookie);

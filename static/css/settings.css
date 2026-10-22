@@ -1,0 +1,177 @@
+/* Page styles for Settings, API keys, Panel activity and Sign in (F2).
+ * Loaded on demand by js/pages/keys.js (the other three pages import it), so it
+ * is not part of the always-loaded design system. Uses only theme.css tokens. */
+
+/* ---------- page frame ---------- */
+
+.st-page {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.st-page > h1 { margin: 0; }
+.st-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.st-head > h1 { margin: 0; flex: 1 1 auto; min-width: 0; }
+.st-crumb { display: inline-flex; align-items: center; min-height: var(--row-height); font-size: 0.9375rem; }
+.st-lead { margin: 0; color: var(--loading-color); font-size: 0.9375rem; }
+
+.st-section {
+  background-color: var(--container-bg);
+  border: 1px solid var(--server-border);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.st-section > h2 { margin: 0; font-size: 1.125rem; }
+.st-section > p { margin: 0; }
+.st-sub { margin: 0; font-size: 1rem; }
+.st-note { margin: 0; font-size: 0.875rem; color: var(--loading-color); }
+
+/* ---------- key/value facts ---------- */
+
+.st-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; }
+.st-kv dt { color: var(--loading-color); font-size: 0.875rem; padding-top: 1px; }
+.st-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- lists of rows (sessions, keys, nav links) ---------- */
+
+.st-list { list-style: none; margin: 0; padding: 0; }
+.st-list > li { border-top: 1px solid var(--server-border); }
+.st-list > li:first-child { border-top: 0; }
+.st-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; flex-wrap: wrap; }
+.st-item-main { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.st-item-title { font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; overflow-wrap: anywhere; }
+.st-item-meta { font-size: 0.8125rem; color: var(--loading-color); overflow-wrap: anywhere; }
+.st-item-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+.st-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--row-height);
+  padding: 8px 0;
+  color: var(--text-color);
+  text-decoration: none;
+}
+.st-nav-link:hover .st-nav-label { text-decoration: underline; }
+.st-nav-label { font-weight: 600; color: var(--server-name-color); }
+.st-nav-link .st-item-main { flex: 1 1 auto; }
+.st-chevron { color: var(--muted-color); font-size: 1.25rem; }
+
+/* ---------- secrets and copyable values ---------- */
+
+.st-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.st-copy-label { font-weight: 600; font-size: 0.875rem; }
+.st-copy-row { display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; }
+.st-copy-value {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.st-copy-row > .btn { min-height: var(--row-height); }
+
+.st-callout {
+  border: 1px solid var(--warn);
+  background: var(--warn-bg);
+  color: var(--text-color);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  font-size: 0.9375rem;
+}
+.st-callout strong { color: var(--warn); }
+.st-callout p { margin: 0; }
+.st-callout p + p { margin-top: 6px; }
+
+.st-subpanel {
+  border-top: 1px solid var(--server-border);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.st-checks { display: flex; flex-wrap: wrap; gap: 0 16px; }
+
+/* ---------- panel activity ---------- */
+
+.st-filters { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.st-filters > .field { flex: 0 1 260px; }
+.st-day {
+  margin: 0;
+  padding: 12px 0 4px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--loading-color);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.st-act { list-style: none; margin: 0; padding: 0; }
+.st-act > li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 2px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--server-border);
+}
+.st-act > li:first-child { border-top: 0; }
+.st-act > li.st-day-row { display: block; padding: 0; border-top: 0; }
+.st-act > li.st-day-row:not(:first-child) { margin-top: 8px; }
+.st-act > li.st-day-row + li { border-top: 0; }
+.st-act-time { color: var(--timestamp-color); font-size: 0.8125rem; white-space: nowrap; padding-top: 2px; }
+.st-act-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.st-act-line { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
+.st-act-action { font-family: var(--font-mono); font-size: 0.875rem; font-weight: 700; }
+.st-act-who { font-size: 0.875rem; overflow-wrap: anywhere; }
+.st-act-detail { font-family: var(--font-mono); font-size: 0.8125rem; color: var(--loading-color); overflow-wrap: anywhere; }
+.st-more { display: flex; justify-content: center; padding-top: 8px; }
+
+@media (max-width: 479px) {
+  .st-act > li { grid-template-columns: minmax(0, 1fr); }
+  .st-kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .st-kv dd { margin-bottom: 8px; }
+}
+
+/* ---------- sign in ---------- */
+
+.st-login {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.st-login-card {
+  width: 100%;
+  max-width: 400px;
+  background-color: var(--container-bg);
+  border: 1px solid var(--server-border);
+  border-radius: var(--radius);
+  box-shadow: var(--box-shadow);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.st-login-card h1 { margin: 0; }
+.st-login-card p { margin: 0; }
+.st-login-card .btn { width: 100%; justify-content: center; }
+
+[data-theme="monochrome"] .st-callout { background: #fff; border: 2px solid #000; }
+[data-theme="monochrome"] .st-callout strong { color: #000; }
+[data-theme="monochrome"] .st-login-card { box-shadow: none; border: 2px solid #000; }

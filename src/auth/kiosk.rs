@@ -43,6 +43,10 @@ pub async fn auth_kiosk(
     let PrincipalKind::ApiKey { id } = &principal.kind else {
         return (StatusCode::BAD_REQUEST, "not an API key").into_response();
     };
+    if principal.role != Role::Viewer {
+        // A kiosk link travels in a URL; never let it carry an admin key.
+        return (StatusCode::FORBIDDEN, "kiosk links need a read-level key").into_response();
+    }
     let (parts, _) = req.into_parts();
     let parts: Parts = parts;
     let dest = params

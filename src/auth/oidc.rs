@@ -426,12 +426,17 @@ pub async fn auth_callback(
 }
 
 /// `GET` or `POST /auth/logout`: revoke the session and clear the cookie.
-pub async fn auth_logout(State(state): State<AppState>, jar: CookieJar) -> Response {
+/// GET redirects home (legacy links); POST answers 204 for the SPA.
+pub async fn auth_logout(State(state): State<AppState>, method: axum::http::Method, jar: CookieJar) -> Response {
     if let Some(c) = jar.get(SESSION_COOKIE) {
         let _ = sessions::revoke_by_cookie(&state, c.value()).await;
     }
     let jar = jar.remove(removal_cookie(SESSION_COOKIE));
-    (jar, Redirect::to("/")).into_response()
+    if method == axum::http::Method::POST {
+        (jar, StatusCode::NO_CONTENT).into_response()
+    } else {
+        (jar, Redirect::to("/")).into_response()
+    }
 }
 
 /// Cookie-only guard for the HTML shell: redirect into the login flow when
