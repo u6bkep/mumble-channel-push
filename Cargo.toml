@@ -1,31 +1,46 @@
 [package]
-name = "mumble-channel-push"
-version = "0.1.0"
+name = "mumble-admin"
+version = "0.2.0"
 edition = "2021"
+description = "Mumble server admin panel and live channel viewer (replaces phpMumbleAdmin and mumble-channel-push)"
+default-run = "mumble-admin"
+
+[[bin]]
+name = "mumble-admin"
+path = "src/main.rs"
 
 [dependencies]
-axum = "0.7"
+ice = { path = "crates/ice" }
+mumble-ice = { path = "crates/mumble-ice" }
+axum = { version = "0.7", features = ["macros"] }
+axum-extra = { version = "0.9", features = ["cookie"] }
+axum-server = "0.7"
 tokio = { version = "1.40", features = ["full"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
+futures-util = "0.3"
+tower-http = { version = "0.6", features = ["fs", "set-header"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tower-http = { version = "0.6", features = ["fs"] }
-md-5 = "0.10"
-hex = "0.4"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-futures-util = "0.3"
 thiserror = "1.0"
-# auth: OIDC (BFF) + JWT validation
+# auth
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 jsonwebtoken = "9"
-axum-extra = { version = "0.9", features = ["cookie"] }
 base64 = "0.22"
 sha2 = "0.10"
+sha1 = "0.10"
+md-5 = "0.10"
+hex = "0.4"
 rand = "0.8"
 url = "2"
 dotenvy = "0.15"
-axum-server = "0.7"
+time = "0.3"
+# storage
+rusqlite = { version = "0.32", features = ["bundled"] }
+# static assets
+rust-embed = { version = "8", features = ["include-exclude"] }
+mime_guess = "2"
 # in-app TLS termination — opt-in via the `tls` feature; the default build
 # runs plain HTTP behind a TLS-terminating reverse proxy (Caddy).
 rustls = { version = "0.23", optional = true }
@@ -33,10 +48,6 @@ rustls = { version = "0.23", optional = true }
 [features]
 default = []
 tls = ["axum-server/tls-rustls", "dep:rustls"]
-
-[build-dependencies]
-bindgen = "0.70"
-cc = "1.1"
 
 [workspace]
 members = ["crates/*"]
