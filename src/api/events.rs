@@ -81,8 +81,22 @@ pub async fn stream(
             }
         }
 
+        // Browsers never surface SSE comment lines to page code, so the
+        // client's liveness watchdog needs a real event as well.
+        let mut ka = tokio::time::interval(Duration::from_secs(15));
+        ka.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        ka.tick().await;
         loop {
-            let ev = match sub.recv().await {
+            let recv = tokio::select! {
+                r = sub.recv() => r,
+                _ = ka.tick() => {
+                    if !send(Event::default().event("ka").data("{}")).await {
+                        return;
+                    }
+                    continue;
+                }
+            };
+            let ev = match recv {
                 Ok(ev) => ev,
                 Err(RecvError::Lagged(_)) => {
                     // Re-snapshot everything we can see.

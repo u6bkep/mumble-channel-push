@@ -38,8 +38,26 @@ pub struct ServerState {
     /// Per-server overrides as stored (for computing the effective config).
     pub overrides: BTreeMap<String, String>,
     pub started_at: Option<i64>,
-    /// Restart-class config keys changed since this start.
-    pub restart_pending: BTreeSet<String>,
+    /// Overrides as they were when the server last (re)started, or when we
+    /// first saw it running. Restart-class keys whose current override
+    /// differs are "restart pending".
+    pub overrides_at_start: BTreeMap<String, String>,
+    /// Restart-class keys the panel has touched during this run.
+    pub restart_keys: BTreeSet<String>,
+}
+
+impl ServerState {
+    /// Restart-class keys whose override differs from the value in effect.
+    pub fn restart_pending(&self) -> BTreeSet<String> {
+        if !self.running {
+            return BTreeSet::new();
+        }
+        self.restart_keys
+            .iter()
+            .filter(|k| self.overrides.get(*k) != self.overrides_at_start.get(*k))
+            .cloned()
+            .collect()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -181,6 +199,16 @@ impl Mirror {
             .cloned()
     }
 
+    pub fn restart_pending(&self, sid: i32) -> BTreeSet<String> {
+        self.inner
+            .read()
+            .unwrap()
+            .servers
+            .get(&sid)
+            .map(|s| s.restart_pending())
+            .unwrap_or_default()
+    }
+
     pub fn conf(&self, sid: i32) -> Option<ServerConf> {
         self.inner.read().unwrap().servers.get(&sid).map(|s| s.conf.clone())
     }
@@ -224,7 +252,7 @@ impl Mirror {
             "port": s.conf.port,
             "connect_url": connect_url,
             "default_channel": s.conf.default_channel,
-            "restart_pending": s.restart_pending.iter().collect::<Vec<_>>(),
+            "restart_pending": s.restart_pending().into_iter().collect::<Vec<_>>(),
         })
     }
 
@@ -346,10 +374,14 @@ impl Mirror {
                 }
                 let same_run = prev.running && st.running && prev.started_at == st.started_at;
                 if same_run {
-                    st.restart_pending = prev.restart_pending;
+                    st.restart_keys = prev.restart_keys;
+                    st.overrides_at_start = prev.overrides_at_start;
+                } else {
+                    st.overrides_at_start = st.overrides.clone();
                 }
             } else {
                 st.rev = 1;
+                st.overrides_at_start = st.overrides.clone();
                 let t = now();
                 for u in st.users.values() {
                     st.connected_at
@@ -374,7 +406,7 @@ impl Mirror {
             s.channels.clear();
             s.users.clear();
             s.connected_at.clear();
-            s.restart_pending.clear();
+            s.restart_keys.clear();
             s.rev += 1;
         }
         self.emit(StreamEvent::Server { sid });
@@ -489,8 +521,8 @@ impl Mirror {
                     s.overrides.remove(key);
                 }
             }
-            if needs_restart && s.running {
-                s.restart_pending.insert(key.to_owned());
+            if needs_restart {
+                s.restart_keys.insert(key.to_owned());
             }
             let new_conf = effective_conf(sid, &s.overrides, &defaults);
             let changed = new_conf != s.conf;
@@ -500,6 +532,26 @@ impl Mirror {
         if changed_summary {
             self.emit(StreamEvent::Server { sid });
         }
+    }
+
+    /// Record that `key`'s current override is now in effect (e.g. a
+    /// certificate applied live), so it is no longer restart-pending.
+    pub fn mark_applied(&self, sid: i32, key: &str) {
+        {
+            let mut g = self.inner.write().unwrap();
+            let Some(s) = g.servers.get_mut(&sid) else {
+                return;
+            };
+            match s.overrides.get(key).cloned() {
+                Some(v) => {
+                    s.overrides_at_start.insert(key.to_owned(), v);
+                }
+                None => {
+                    s.overrides_at_start.remove(key);
+                }
+            }
+        }
+        self.emit(StreamEvent::Server { sid });
     }
 
     pub fn overrides(&self, sid: i32) -> Option<BTreeMap<String, String>> {
@@ -651,11 +703,15 @@ pub fn live_user_json(u: &User, connected_at: Option<i64>, admin: bool) -> Value
 }
 
 fn legacy_node(cid: i32, s: &ServerState, by_parent: &BTreeMap<i32, Vec<&Channel>>, t: i64) -> Value {
-    let name = s
-        .channels
-        .get(&cid)
-        .map(|c| c.name.clone())
-        .unwrap_or_else(|| "Root".to_owned());
+    // The legacy viewer always received murmur's own name for the root.
+    let name = if cid == 0 {
+        "Root".to_owned()
+    } else {
+        s.channels
+            .get(&cid)
+            .map(|c| c.name.clone())
+            .unwrap_or_else(|| "Root".to_owned())
+    };
     let mut users: Vec<&User> = s.users.values().filter(|u| u.channel == cid).collect();
     users.sort_by(|a, b| {
         a.name
@@ -716,6 +772,13 @@ pub async fn resync(mirror: &Mirror, client: &MumbleClient, sid: i32, running: b
     };
     if running {
         st.channels = server.get_channels().await?;
+        // Clients display the server's registername as the root channel's
+        // name; murmur's channel table says "Root". Mirror what clients see.
+        if !st.conf.registername.is_empty() {
+            if let Some(root) = st.channels.get_mut(&0) {
+                root.name = st.conf.registername.clone();
+            }
+        }
         st.users = server.get_users().await?;
         let uptime = server.get_uptime().await.unwrap_or(0);
         st.started_at = Some(now() - uptime as i64);

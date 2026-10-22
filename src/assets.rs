@@ -138,6 +138,10 @@ async fn favicon(State(state): State<AppState>) -> Response {
     file(&state, "favicon.ico", "public, max-age=86400").await
 }
 
+async fn theme_init(State(state): State<AppState>) -> Response {
+    file(&state, "theme-init.js", "no-cache").await
+}
+
 async fn manifest(State(state): State<AppState>) -> Response {
     file(&state, "manifest.webmanifest", "no-cache").await
 }
@@ -156,12 +160,14 @@ pub fn router() -> Router<AppState> {
         .route("/login", get(shell))
         .route("/settings", get(shell))
         .route("/settings/*rest", get(shell))
+        .route("/activity", get(shell))
         .route("/servers/new", get(shell))
         .route("/s/:sid", get(s_redirect))
         .route("/s/:sid/*rest", get(shell))
         .route("/web", get(legacy_viewer))
         .route("/favicon.ico", get(favicon))
         .route("/manifest.webmanifest", get(manifest))
+        .route("/theme-init.js", get(theme_init))
         .route("/icons/:name", get(icon))
         .route("/assets/:build/*path", get(versioned))
 }
