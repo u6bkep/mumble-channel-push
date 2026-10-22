@@ -105,6 +105,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/auth/login", get(auth::oidc::auth_login))
         .route("/auth/callback", get(auth::oidc::auth_callback))
         .route("/auth/logout", get(auth::oidc::auth_logout).post(auth::oidc::auth_logout))
+        .route("/auth/kiosk", get(auth::kiosk::auth_kiosk))
         .route("/servers", get(legacy::servers))
         .route("/:sid", get(legacy::tree))
         .route("/listen/:sid", get(legacy::listen))

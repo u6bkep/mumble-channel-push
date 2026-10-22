@@ -11,6 +11,7 @@
 //! Cookie-authenticated mutating requests must also pass the CSRF check.
 
 pub mod keys;
+pub mod kiosk;
 pub mod oidc;
 pub mod sessions;
 

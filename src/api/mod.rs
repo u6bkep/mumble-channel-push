@@ -1,5 +1,6 @@
 //! `/api/v1`: error contract, router, and helpers shared by handlers.
 
+pub mod audit;
 pub mod bans;
 pub mod certificate;
 pub mod channels;
@@ -151,7 +152,7 @@ impl From<MumbleError> for ApiError {
                 Self::new(StatusCode::GATEWAY_TIMEOUT, "ice_timeout", "Mumble server did not answer in time")
             }
             Ice(ice::IceError::ConnectionClosed) | Ice(ice::IceError::Io(_)) => Self::daemon_unavailable(),
-            OtherException(u) => Self::new(StatusCode::BAD_GATEWAY, "ice_error", format!("{}", u.most_derived()))
+            OtherException(u) => Self::new(StatusCode::BAD_GATEWAY, "ice_error", u.most_derived().to_owned())
                 .with_details(json!({ "exception": u.most_derived() })),
             other => Self::new(StatusCode::BAD_GATEWAY, "ice_error", other.to_string())
                 .with_details(json!({ "exception": format!("{other:?}") })),
@@ -193,7 +194,6 @@ impl AppState {
 }
 
 /// Parse `If-Match` for whole-document writes.
-#[allow(dead_code)]
 pub fn if_match(headers: &axum::http::HeaderMap, current: &str) -> ApiResult<()> {
     let Some(v) = headers.get(axum::http::header::IF_MATCH) else {
         return Err(ApiError::precondition_required());
@@ -214,7 +214,6 @@ pub fn if_match(headers: &axum::http::HeaderMap, current: &str) -> ApiResult<()>
 }
 
 /// Short content hash used as an ETag.
-#[allow(dead_code)]
 pub fn etag_of(bytes: &[u8]) -> String {
     use sha2::Digest;
     hex::encode(&sha2::Sha256::digest(bytes)[..8])
@@ -227,6 +226,7 @@ pub fn router() -> Router<AppState> {
         .route("/sessions/:id", delete(sessions::revoke))
         .route("/keys", get(keys::list).post(keys::create))
         .route("/keys/:id", delete(keys::revoke))
+        .route("/audit", get(audit::list))
         .route("/daemon", get(servers::daemon))
         .route("/servers", get(servers::list).post(servers::create))
         .route("/servers/port-suggestion", get(servers::port_suggestion))

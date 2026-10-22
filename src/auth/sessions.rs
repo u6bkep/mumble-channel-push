@@ -188,7 +188,6 @@ pub fn client_ip(parts: &Parts) -> String {
         .unwrap_or_default()
 }
 
-#[allow(dead_code)]
 pub fn user_agent(parts: &Parts) -> String {
     parts
         .headers

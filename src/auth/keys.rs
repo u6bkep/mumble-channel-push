@@ -154,6 +154,11 @@ pub async fn revoke(state: &AppState, id: &str) -> Result<bool, ApiError> {
                 "UPDATE api_keys SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL",
                 params![now(), id],
             )?;
+            // Kiosk sessions minted from this key die with it.
+            c.execute(
+                "DELETE FROM sessions WHERE sub = ?1",
+                params![super::kiosk::kiosk_sub(&id)],
+            )?;
             Ok(n > 0)
         })
         .await?)
