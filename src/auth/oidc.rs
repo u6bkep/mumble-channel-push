@@ -425,17 +425,39 @@ pub async fn auth_callback(
     (jar, Redirect::to(&dest)).into_response()
 }
 
-/// `GET` or `POST /auth/logout`: revoke the session and clear the cookie.
-/// GET redirects home (legacy links); POST answers 204 for the SPA.
-pub async fn auth_logout(State(state): State<AppState>, method: axum::http::Method, jar: CookieJar) -> Response {
+/// `POST /auth/logout`: revoke the session and clear the cookie (204).
+/// `GET /auth/logout` only shows a confirmation form: a bare GET must not
+/// sign anyone out, or any same-origin navigation (e.g. a link inside a
+/// sandboxed HTML preview) could do it.
+pub async fn auth_logout(
+    State(state): State<AppState>,
+    method: axum::http::Method,
+    headers: axum::http::HeaderMap,
+    jar: CookieJar,
+) -> Response {
+    if method != axum::http::Method::POST {
+        return axum::response::Html(
+            "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width\">\
+             <title>Sign out</title><body style=\"font-family:sans-serif;padding:2em\">\
+             <form method=post action=/auth/logout><p>Sign out of the Mumble admin panel?</p>\
+             <button type=submit>Sign out</button> <a href=/>Cancel</a></form>",
+        )
+        .into_response();
+    }
     if let Some(c) = jar.get(SESSION_COOKIE) {
         let _ = sessions::revoke_by_cookie(&state, c.value()).await;
     }
     let jar = jar.remove(removal_cookie(SESSION_COOKIE));
-    if method == axum::http::Method::POST {
-        (jar, StatusCode::NO_CONTENT).into_response()
+    // The confirmation form posts as a form; the SPA posts with fetch.
+    let is_form = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.starts_with("application/x-www-form-urlencoded"))
+        .unwrap_or(false);
+    if is_form {
+        (jar, Redirect::to("/login")).into_response()
     } else {
-        (jar, Redirect::to("/")).into_response()
+        (jar, StatusCode::NO_CONTENT).into_response()
     }
 }
 

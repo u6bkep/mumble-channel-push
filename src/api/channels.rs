@@ -102,6 +102,9 @@ async fn refresh_channel(state: &AppState, sid: i32, server: &Server, cid: i32) 
         .upsert_channel(sid, c.clone())
         .or_else(|| state.mirror.rev(sid))
         .unwrap_or(0);
+    // Return what the mirror holds (the root carries the registername), so
+    // the response matches the stream echo.
+    let c = state.mirror.channel(sid, cid).unwrap_or(c);
     Ok((rev, c))
 }
 
