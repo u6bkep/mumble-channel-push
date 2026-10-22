@@ -229,6 +229,18 @@ impl Connection {
             .map_err(|_| IceError::ConnectionClosed)
     }
 
+    /// Send a ValidateConnection frame, which Ice peers treat as an ACM
+    /// heartbeat. Keeps murmur's idle-timeout (60 s by default) from closing
+    /// the connection.
+    pub fn heartbeat(&self) -> Result<(), IceError> {
+        if self.is_closed() {
+            return Err(IceError::ConnectionClosed);
+        }
+        self.writer
+            .send(Header::control(MSG_VALIDATE_CONNECTION).to_vec())
+            .map_err(|_| IceError::ConnectionClosed)
+    }
+
     /// Politely close: send CloseConnection and drop the writer.
     pub fn close(&self) {
         let _ = self
