@@ -19,11 +19,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::RwLock;
 
+use super::sessions::SessionSpec;
 use super::{random_urlsafe, removal_cookie, role_for_groups, session_cookie, sessions, Principal, PrincipalKind, Scope, SESSION_COOKIE};
 use crate::api::ApiError;
 use crate::AppState;
-
-const TX_COOKIE: &str = "cvp_auth_tx";
 
 #[derive(Clone, Debug)]
 pub struct OidcConfig {
@@ -183,6 +182,24 @@ impl Oidc {
             .await
             .map_err(|e| tracing::warn!("token response parse failed: {e}"))
     }
+
+    /// Finish a login attempt: exchange the authorization code and check
+    /// that the ID token is genuine and was issued for this attempt.
+    async fn redeem(&self, code: &str, tx: &AuthTx) -> Result<Claims, ()> {
+        let tokens = self.exchange_code(code, &tx.verifier).await?;
+        let id_token = tokens
+            .id_token
+            .ok_or_else(|| tracing::warn!("no id_token in token response"))?;
+        let claims = self
+            .validate(&id_token)
+            .await
+            .map_err(|()| tracing::warn!("id_token validation failed"))?;
+        if claims.nonce.as_deref() != Some(tx.nonce.as_str()) {
+            tracing::warn!("nonce mismatch on id_token");
+            return Err(());
+        }
+        Ok(claims)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -234,6 +251,8 @@ pub async fn authenticate_jwt(state: &AppState, token: &str) -> Result<Principal
 // Login flow
 // ---------------------------------------------------------------------------
 
+/// One login attempt's state between `/auth/login` and `/auth/callback`,
+/// kept in a short-lived cookie.
 #[derive(Serialize, Deserialize)]
 struct AuthTx {
     state: String,
@@ -241,11 +260,46 @@ struct AuthTx {
     nonce: String,
     #[serde(default)]
     next: Option<String>,
+    /// When the attempt started (unix seconds), to tell old from new.
+    #[serde(default)]
+    iat: i64,
+}
+
+impl AuthTx {
+    fn encode(&self) -> String {
+        URL_SAFE_NO_PAD.encode(serde_json::to_vec(self).expect("serialize AuthTx"))
+    }
+
+    fn decode(value: &str) -> Option<Self> {
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(value).ok()?).ok()
+    }
+}
+
+/// Every attempt has its own transaction cookie, named after its `state`.
+/// With a single shared cookie, tabs signing in at the same time (all of
+/// them, when a session ends) overwrote each other's transaction, and all
+/// but the last failed the state check.
+const TX_COOKIE_PREFIX: &str = "cvp_auth_tx_";
+const TX_MAX_AGE: time::Duration = time::Duration::minutes(10);
+/// Attempts one browser may have pending. Past this the oldest are dropped,
+/// so abandoned ones cannot pile up in the Cookie header.
+const TX_MAX_PENDING: usize = 16;
+
+/// The transaction cookie name for a `state` value, if it has the shape of
+/// one we issue. `state` comes back from the provider in the query string,
+/// so it is checked before it is used in a cookie name.
+fn tx_cookie_name(state: &str) -> Option<String> {
+    let well_formed = (16..=64).contains(&state.len())
+        && state.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    well_formed.then(|| format!("{TX_COOKIE_PREFIX}{state}"))
 }
 
 #[derive(Deserialize)]
 pub struct LoginParams {
     next: Option<String>,
+    /// Present: only report whether OIDC login is available (204 or 501),
+    /// without starting an attempt. The `/login` page asks this.
+    check: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -283,20 +337,60 @@ pub fn login_redirect(next: Option<&str>) -> Redirect {
     }
 }
 
-fn tx_cookie(value: String, secure: bool) -> Cookie<'static> {
-    Cookie::build((TX_COOKIE.to_owned(), value))
-        .path("/")
-        .http_only(true)
-        .secure(secure)
-        .same_site(SameSite::Lax)
-        .max_age(time::Duration::minutes(10))
-        .build()
+/// Why a sign-in did not complete. The `/login` page explains each one and
+/// offers to try again; the detail goes to the log.
+#[derive(Debug, Clone, Copy)]
+enum LoginError {
+    /// The provider refused: consent declined, or a policy denied access.
+    Denied,
+    /// The provider reported some other error.
+    Provider,
+    /// No transaction matches the callback: the attempt took too long, or
+    /// the callback URL was replayed.
+    Expired,
+    /// The code exchange or the ID token checks failed.
+    Exchange,
+    /// Signed in at the provider, but not in a group allowed to use this.
+    Forbidden,
+    /// The session could not be stored.
+    Server,
 }
 
-pub async fn auth_login(State(state): State<AppState>, Query(params): Query<LoginParams>) -> Response {
+impl LoginError {
+    fn code(self) -> &'static str {
+        match self {
+            LoginError::Denied => "denied",
+            LoginError::Provider => "provider",
+            LoginError::Expired => "expired",
+            LoginError::Exchange => "exchange",
+            LoginError::Forbidden => "forbidden",
+            LoginError::Server => "server",
+        }
+    }
+}
+
+/// Send a failed sign-in to `/login?error=<code>`, keeping the destination
+/// so that trying again still lands where the user was going.
+fn login_failed(jar: CookieJar, err: LoginError, next: Option<&str>) -> Response {
+    let mut q = url::form_urlencoded::Serializer::new(String::new());
+    q.append_pair("error", err.code());
+    if let Some(n) = next.and_then(sanitize_next).filter(|n| n != "/") {
+        q.append_pair("next", &n);
+    }
+    (jar, Redirect::to(&format!("/login?{}", q.finish()))).into_response()
+}
+
+pub async fn auth_login(
+    State(state): State<AppState>,
+    mut jar: CookieJar,
+    Query(params): Query<LoginParams>,
+) -> Response {
     let Some(oidc) = &state.oidc else {
         return (StatusCode::NOT_IMPLEMENTED, "OIDC login is not configured").into_response();
     };
+    if params.check.is_some() {
+        return StatusCode::NO_CONTENT.into_response();
+    }
     let tx_state = random_urlsafe(24);
     let verifier = random_urlsafe(48);
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -306,8 +400,8 @@ pub async fn auth_login(State(state): State<AppState>, Query(params): Query<Logi
         verifier,
         nonce: nonce.clone(),
         next: params.next.as_deref().and_then(sanitize_next),
+        iat: crate::db::now(),
     };
-    let tx_value = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&tx).expect("serialize AuthTx"));
     let mut url = match url::Url::parse(&oidc.meta.authorization_endpoint) {
         Ok(u) => u,
         Err(e) => {
@@ -325,103 +419,119 @@ pub async fn auth_login(State(state): State<AppState>, Query(params): Query<Logi
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
     ]);
-    let jar = CookieJar::new().add(tx_cookie(tx_value, state.config.secure_cookies()));
-    (jar, Redirect::to(url.as_str())).into_response()
+
+    // Make room for this attempt, oldest first. An undecodable cookie
+    // counts as oldest.
+    let mut pending: Vec<(i64, String)> = jar
+        .iter()
+        .filter(|c| c.name().starts_with(TX_COOKIE_PREFIX))
+        .map(|c| (AuthTx::decode(c.value()).map_or(0, |tx| tx.iat), c.name().to_owned()))
+        .collect();
+    pending.sort();
+    let excess = (pending.len() + 1).saturating_sub(TX_MAX_PENDING);
+    for (_, name) in pending.iter().take(excess) {
+        jar = jar.remove(removal_cookie(name));
+    }
+    let name = tx_cookie_name(&tx_state).expect("generated state is well-formed");
+    let cookie = Cookie::build((name, tx.encode()))
+        .path("/")
+        .http_only(true)
+        .secure(state.config.secure_cookies())
+        .same_site(SameSite::Lax)
+        .max_age(TX_MAX_AGE)
+        .build();
+    (jar.add(cookie), Redirect::to(url.as_str())).into_response()
 }
 
 pub async fn auth_callback(
     State(state): State<AppState>,
     jar: CookieJar,
     Query(params): Query<CallbackParams>,
-    req_parts: axum::extract::OriginalUri,
-    headers: axum::http::HeaderMap,
+    req: axum::extract::Request,
 ) -> Response {
-    let _ = req_parts;
+    let (parts, _) = req.into_parts();
     let Some(oidc) = &state.oidc else {
         return (StatusCode::NOT_IMPLEMENTED, "OIDC login is not configured").into_response();
     };
-    if let Some(err) = params.error {
-        let desc = params.error_description.unwrap_or_default();
+
+    // Recover this attempt's transaction. It is consumed whatever happens.
+    let tx_name = params.state.as_deref().and_then(tx_cookie_name);
+    let tx = tx_name
+        .as_deref()
+        .and_then(|name| jar.get(name))
+        .and_then(|c| AuthTx::decode(c.value()))
+        .filter(|tx| Some(tx.state.as_str()) == params.state.as_deref());
+    let jar = match &tx_name {
+        Some(name) => jar.remove(removal_cookie(name)),
+        None => jar,
+    };
+    let next = tx.as_ref().and_then(|tx| tx.next.clone());
+
+    if let Some(err) = &params.error {
+        let desc = params.error_description.as_deref().unwrap_or_default();
         tracing::warn!("authorization error from provider: {err} {desc}");
-        return (StatusCode::BAD_REQUEST, format!("login failed: {err}")).into_response();
+        let kind = if err == "access_denied" {
+            LoginError::Denied
+        } else {
+            LoginError::Provider
+        };
+        return login_failed(jar, kind, next.as_deref());
     }
-    let (Some(code), Some(tx_state)) = (params.code, params.state) else {
-        return (StatusCode::BAD_REQUEST, "missing code/state").into_response();
-    };
-    let Some(tx_cookie_v) = jar.get(TX_COOKIE) else {
-        return Redirect::to("/auth/login").into_response();
-    };
-    let tx: AuthTx = match URL_SAFE_NO_PAD
-        .decode(tx_cookie_v.value())
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-    {
-        Some(t) => t,
-        None => return Redirect::to("/auth/login").into_response(),
-    };
-    if tx.state != tx_state {
-        tracing::warn!("state mismatch on callback");
-        return (StatusCode::BAD_REQUEST, "state mismatch").into_response();
-    }
-    let Ok(tokens) = oidc.exchange_code(&code, &tx.verifier).await else {
-        return (StatusCode::BAD_GATEWAY, "token exchange failed").into_response();
-    };
-    let Some(id_token) = tokens.id_token else {
-        return (StatusCode::BAD_GATEWAY, "no id_token in response").into_response();
-    };
-    let Ok(claims) = oidc.validate(&id_token).await else {
-        return (StatusCode::BAD_GATEWAY, "id_token validation failed").into_response();
-    };
-    if claims.nonce.as_deref() != Some(tx.nonce.as_str()) {
-        tracing::warn!("nonce mismatch on id_token");
-        return (StatusCode::BAD_REQUEST, "nonce mismatch").into_response();
-    }
-    let Some(role) = role_for_groups(&state.config, &claims.groups) else {
-        return (StatusCode::FORBIDDEN, "your account is not permitted to use this panel").into_response();
+    let (Some(tx), Some(code)) = (tx, params.code.as_deref()) else {
+        // Nothing to complete: the attempt outlived its cookie, or this is a
+        // callback URL being replayed (back button, restored tab). That is
+        // harmless when the browser is signed in anyway.
+        if let Ok(Some(_)) = super::authenticate(&state, &parts).await {
+            return (jar, Redirect::to("/")).into_response();
+        }
+        tracing::info!("callback without a matching login transaction");
+        return login_failed(jar, LoginError::Expired, None);
     };
 
-    // Mint the server-side session.
-    let ua = headers
-        .get(axum::http::header::USER_AGENT)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let ip = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.split(',').next())
-        .unwrap_or("")
-        .trim();
-    let cookie_value = match sessions::create(
+    let Ok(claims) = oidc.redeem(code, &tx).await else {
+        return login_failed(jar, LoginError::Exchange, next.as_deref());
+    };
+    let Some(role) = role_for_groups(&state.config, &claims.groups) else {
+        tracing::info!(user = %claims.display_name(), "login refused: not in an allowed group");
+        return login_failed(jar, LoginError::Forbidden, None);
+    };
+    let dest = next
+        .as_deref()
+        .and_then(sanitize_next)
+        .unwrap_or_else(|| "/".to_owned());
+
+    // Another tab may have completed the same sign-in while this one was at
+    // the provider. Keep that session instead of minting a duplicate.
+    if let Ok(Some(p)) = super::authenticate(&state, &parts).await {
+        let same_user = matches!(&p.kind, PrincipalKind::Session { sub, .. } if *sub == claims.sub);
+        if same_user && p.role == role && p.scope.is_all() {
+            return (jar, Redirect::to(&dest)).into_response();
+        }
+    }
+
+    let session = match sessions::create(
         &state,
-        &claims.sub,
-        &claims.display_name(),
-        role,
-        &Scope::All,
-        ua,
-        ip,
+        SessionSpec {
+            sub: &claims.sub,
+            name: &claims.display_name(),
+            role,
+            scope: &Scope::All,
+            user_agent: &sessions::user_agent(&parts),
+            ip: &sessions::client_ip(&parts),
+            not_after: None,
+        },
     )
     .await
     {
-        Ok(v) => v,
+        Ok(s) => s,
         Err(e) => {
             tracing::error!("session create failed: {}", e.message);
-            return (StatusCode::INTERNAL_SERVER_ERROR, "could not create session").into_response();
+            return login_failed(jar, LoginError::Server, next.as_deref());
         }
     };
     tracing::info!(user = %claims.display_name(), role = role.as_str(), "login");
 
-    let jar = jar
-        .remove(removal_cookie(TX_COOKIE))
-        .add(session_cookie(
-            cookie_value,
-            state.config.secure_cookies(),
-            state.config.session_ttl,
-        ));
-    let dest = tx
-        .next
-        .as_deref()
-        .and_then(sanitize_next)
-        .unwrap_or_else(|| "/".to_owned());
+    let jar = jar.add(session_cookie(&session, state.config.secure_cookies()));
     (jar, Redirect::to(&dest)).into_response()
 }
 
@@ -475,7 +585,16 @@ pub async fn shell_principal(state: &AppState, parts: &Parts) -> Result<Principa
 
 #[cfg(test)]
 mod tests {
-    use super::sanitize_next;
+    use super::{sanitize_next, tx_cookie_name};
+
+    #[test]
+    fn tx_cookie_names_only_for_state_shaped_values() {
+        let state = super::random_urlsafe(24);
+        assert_eq!(tx_cookie_name(&state), Some(format!("cvp_auth_tx_{state}")));
+        for bad in ["", "short", "has space in the middle!", "semi;colon=in-the-state-value", &"x".repeat(65)] {
+            assert!(tx_cookie_name(bad).is_none(), "should reject {bad:?}");
+        }
+    }
 
     #[test]
     fn accepts_site_relative_paths() {

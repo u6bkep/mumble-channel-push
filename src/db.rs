@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     servers      TEXT NOT NULL,             -- "*" or JSON array of ids
     created_at   INTEGER NOT NULL,
     last_seen_at INTEGER NOT NULL,
-    expires_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL,          -- sliding: moves with last_seen_at
+    deadline     INTEGER NOT NULL,          -- fixed: expires_at never passes it
     user_agent   TEXT NOT NULL DEFAULT '',
     ip           TEXT NOT NULL DEFAULT ''
 );
@@ -51,6 +52,24 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
 "#;
 
+/// `PRAGMA user_version` of the current schema. Bump it, and add a step to
+/// [`migrate`], when an existing table changes shape.
+const SCHEMA_VERSION: i64 = 1;
+
+/// Bring a database of any earlier version to the current schema.
+fn migrate(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version < 1 {
+        // v1 added sessions.deadline. Version 0 only ever ran on development
+        // machines, so its sessions are dropped rather than converted. Do
+        // not copy this for a released version: a kiosk display cannot sign
+        // in again by itself.
+        conn.execute_batch("DROP TABLE IF EXISTS sessions;")?;
+    }
+    conn.execute_batch(SCHEMA)?;
+    conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};"))
+}
+
 impl Db {
     pub fn open(path: &str) -> Result<Self, rusqlite::Error> {
         if let Some(parent) = Path::new(path).parent() {
@@ -60,7 +79,7 @@ impl Db {
         }
         let conn = Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")?;
-        conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })
@@ -68,7 +87,7 @@ impl Db {
 
     pub fn open_in_memory() -> Result<Self, rusqlite::Error> {
         let conn = Connection::open_in_memory()?;
-        conn.execute_batch(SCHEMA)?;
+        migrate(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
         })

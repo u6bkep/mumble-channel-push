@@ -99,7 +99,7 @@ add new single-segment pages beyond those listed here without registering them s
 | `/servers/new` | app shell | Create a virtual server. |
 | `/settings` | app shell | Theme, display options, sign-out, sessions. |
 | `/settings/keys` | app shell | API keys. |
-| `/login` | app shell (public) | Sign-in chooser: "Sign in with Authentik", plus the local password form later. Without local auth configured, HTML routes keep redirecting straight to `/auth/login` as today. |
+| `/login` | app shell (public) | Sign-in chooser: "Sign in with Authentik", plus the local password form later. Without local auth configured, HTML routes keep redirecting straight to `/auth/login` as today. A sign-in that fails at `/auth/callback` lands here as `?error=<code>` (`denied`, `provider`, `expired`, `exchange`, `forbidden`, `server`) with `next` preserved; the page explains the reason above the retry button. |
 | `/web` | legacy file | `server_viewer.html`, served byte-for-byte unchanged (A.4). |
 | `/auth/login`, `/auth/callback`, `/auth/logout` | backend | Existing BFF OIDC flow. |
 | `/api/v1/...` | backend JSON/SSE | Section D. |
@@ -1069,8 +1069,8 @@ be stale **[ice §A User, §F.11]**.
 
 | Method and path | Auth | Request | Response |
 |---|---|---|---|
-| `GET /auth/login?next=` | public | | 302 to Authentik (existing) |
-| `GET /auth/callback` | public | | 302 to `next`. Sets `cvp_session` (server-side session; the backend sets the lifetime, e.g. 90 days sliding) |
+| `GET /auth/login?next=` | public | | 303 to Authentik (existing). With `?check=1` it starts nothing and answers 204 if OIDC login is configured, 501 if not; the `/login` page uses that. |
+| `GET /auth/callback` | public | | 303 to `next`. Sets `cvp_session` (server-side session: 90 days sliding, 365 days at most; the cookie is issued for the maximum and the server decides). On failure, 303 to `/login?error=<code>&next=`. Each login attempt has its own transaction cookie, so several tabs can sign in at once; a callback that finds the browser already signed in as the same user keeps that session. |
 | `POST /auth/logout` | [S] | | 204 and clears the cookie. Revokes the session. The existing `GET /auth/logout` is kept and does the same. |
 | `GET /api/v1/me` | any | | `{"principal": {"kind": "session"|"api_key"|"jwt", "name": "ben", "sub": "…"|null, "key_id": "…"|null}, "role": "admin", "servers": "*", "session_expires_at": 1768000000|null, "public_origin": "https://mumble-admin.example.com"}` |
 | `GET /api/v1/sessions` | [S] | | `{"sessions": [{"id": "s_8f…", "current": true, "created_at": …, "last_seen_at": …, "user_agent": "…", "ip": "…"}]}`. Own sessions only. |

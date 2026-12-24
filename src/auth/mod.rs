@@ -309,13 +309,14 @@ impl FromRequestParts<AppState> for Principal {
 // Cookies
 // ---------------------------------------------------------------------------
 
-pub fn session_cookie(value: String, secure: bool, max_age: std::time::Duration) -> Cookie<'static> {
-    Cookie::build((SESSION_COOKIE.to_owned(), value))
+/// The session cookie, kept by the browser until the session's deadline.
+pub fn session_cookie(session: &sessions::NewSession, secure: bool) -> Cookie<'static> {
+    Cookie::build((SESSION_COOKIE.to_owned(), session.cookie.clone()))
         .path("/")
         .http_only(true)
         .secure(secure)
         .same_site(SameSite::Lax)
-        .max_age(time_duration(max_age))
+        .max_age(time_duration(session.cookie_max_age()))
         .build()
 }
 

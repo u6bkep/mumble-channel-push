@@ -101,7 +101,7 @@ Notes:
 | `CVP_PUBLIC_URL` | `http://localhost:5000` | public origin; decides `Secure` cookies and the OIDC redirect URI |
 | `CVP_MUMBLE_PUBLIC_HOST` | host of `CVP_PUBLIC_URL` | host in `mumble://` connect links |
 | `CVP_DB_PATH` | `data/mumble-admin.sqlite` | sessions, API keys, audit log |
-| `CVP_SESSION_DAYS` / `CVP_SESSION_MAX_DAYS` | `90` / `365` | sliding and absolute session lifetime |
+| `CVP_SESSION_DAYS` / `CVP_SESSION_MAX_DAYS` | `90` / `365` | session lifetime: a session ends after this many idle days / this many days in total. The cookie is issued for the total; browsers cap cookies at about 400 days |
 | `CVP_AUTHENTIK_URL`, `CVP_OIDC_SLUG`, `CVP_OIDC_CLIENT_ID`, `CVP_OIDC_CLIENT_SECRET` | | Authentik OIDC provider (all four, or browser login is disabled) |
 | `CVP_OIDC_AUDIENCE` | client id | `aud` expected on bearer JWTs |
 | `CVP_ADMIN_GROUP` | | Authentik group whose members are admins (unset: nobody) |

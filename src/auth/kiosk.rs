@@ -13,6 +13,7 @@ use axum_extra::extract::CookieJar;
 use serde::Deserialize;
 
 use super::oidc::sanitize_next;
+use super::sessions::SessionSpec;
 use super::{keys, session_cookie, sessions, PrincipalKind, Role};
 use crate::AppState;
 
@@ -60,35 +61,33 @@ pub async fn auth_kiosk(
         return Redirect::to(&dest).into_response();
     }
     // The session cannot outlive the key.
-    let ttl = match keys::expires_at(&state, id).await {
-        Ok(Some(exp)) => {
-            let left = exp - crate::db::now();
-            if left <= 0 {
-                return (StatusCode::UNAUTHORIZED, "API key expired").into_response();
-            }
-            state.config.session_ttl.min(std::time::Duration::from_secs(left as u64))
+    let not_after = match keys::expires_at(&state, id).await {
+        Ok(Some(exp)) if exp <= crate::db::now() => {
+            return (StatusCode::UNAUTHORIZED, "API key expired").into_response();
         }
-        Ok(None) => state.config.session_ttl,
+        Ok(exp) => exp,
         Err(e) => return (e.status, e.message).into_response(),
     };
     // Kiosk sessions are always viewers, whatever the key's level. Each
     // gets its own sub so one display cannot list or revoke another.
-    let cookie = match sessions::create_with_ttl(
+    let session = match sessions::create(
         &state,
-        &format!("{}:{}", kiosk_sub(id), super::random_urlsafe(9)),
-        &format!("kiosk:{}", principal.name),
-        Role::Viewer,
-        &principal.scope,
-        &sessions::user_agent(&parts),
-        &sessions::client_ip(&parts),
-        ttl,
+        SessionSpec {
+            sub: &format!("{}:{}", kiosk_sub(id), super::random_urlsafe(9)),
+            name: &format!("kiosk:{}", principal.name),
+            role: Role::Viewer,
+            scope: &principal.scope,
+            user_agent: &sessions::user_agent(&parts),
+            ip: &sessions::client_ip(&parts),
+            not_after,
+        },
     )
     .await
     {
-        Ok(c) => c,
+        Ok(s) => s,
         Err(e) => return (e.status, e.message).into_response(),
     };
     tracing::info!(key = %id, "kiosk session minted");
-    let jar = jar.add(session_cookie(cookie, state.config.secure_cookies(), ttl));
+    let jar = jar.add(session_cookie(&session, state.config.secure_cookies()));
     (jar, Redirect::to(&dest)).into_response()
 }
